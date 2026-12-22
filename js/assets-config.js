@@ -26,7 +26,16 @@ window.ASSETS_CONFIG = {
   markers: {
     hit: 'assets/marker_hit.png',
     miss: 'assets/marker_miss.png',
-    sunk: 'assets/marker_sunk.png'
+    sunk: 'assets/marker_sunk.png',
+    radar: 'assets/marker_radar.png',
+    shield: 'assets/marker_shield.png'
+  },
+
+  augmentIcons: {
+    strike: 'assets/aug_strike.png',
+    radar: 'assets/aug_radar.png',
+    shield: 'assets/aug_shield.png',
+    utility: 'assets/aug_utility.png'
   },
 
   /*

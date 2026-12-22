@@ -37,6 +37,12 @@
       this.difficulty = difficulty;
     }
 
+    removeActiveHit(row, col) {
+      this.activeHits = this.activeHits.filter(
+        (hit) => !(hit.row === row && hit.col === col)
+      );
+    }
+
     getLastModeLabel() {
       return this.lastModeLabel;
     }
