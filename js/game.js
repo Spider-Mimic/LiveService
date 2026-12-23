@@ -536,31 +536,82 @@
     renderAll();
   }
 
-  function applyBattleStartPassives() {
-    const passives = AUG_ENGINE.computePassiveSummary(state.run.towerAugments);
+  /* AugmentEngine 에 전달할 게임 상태 조작 컨텍스트 생성 */
+  function createAugmentContext() {
+    return {
+      boardSize: BOARD_SIZE,
+      formatCoord,
+      addLog,
 
-    if (passives.startShield > 0) {
-      state.playerShield += passives.startShield;
-      addLog(`[영구 증강] 전투 시작 방어막 +${passives.startShield} 적용`, 'augment');
-    }
+      addSkillCharge,
+      consumeSkillCharge(skillId) {
+        state.skillCharges[skillId] = Math.max(0, (state.skillCharges[skillId] || 0) - 1);
+      },
+      clearSelectedSkill() {
+        state.selectedSkillId = null;
+      },
+      getPlayerShield() {
+        return state.playerShield;
+      },
+      addPlayerShield(amount) {
+        state.playerShield += amount;
+        return state.playerShield;
+      },
+      consumePlayerShield() {
+        state.playerShield = Math.max(0, state.playerShield - 1);
+        return state.playerShield;
+      },
+      addExtraPlayerTurns(amount) {
+        state.extraPlayerTurns += amount;
+      },
+      getHitStreakCounter() {
+        return state.hitStreakCounter;
+      },
+      setHitStreakCounter(value) {
+        state.hitStreakCounter = value;
+      },
 
-    if (passives.startReveal > 0) {
-      const cells = revealRandomEnemyShipCells(passives.startReveal);
-      if (cells.length > 0) {
-        const list = cells.map((c) => formatCoord(c.row, c.col)).join(', ');
-        addLog(`[영구 증강] 선제 정찰 드론이 적 좌표(${list})를 탐지했습니다!`, 'augment');
-      }
-    }
-
-    Object.entries(passives.startSkills).forEach(([skillId, charges]) => {
-      if (charges > 0) {
-        addSkillCharge(skillId, charges);
-        const skillDef = AUG_ENGINE.getSkillDefinition(skillId);
-        if (skillDef) {
-          addLog(`[영구 증강] 개전 보급: [${skillDef.shortName}] +${charges}`, 'augment');
+      isEnemyCellUnshot(row, col) {
+        return (
+          row >= 0 &&
+          row < BOARD_SIZE &&
+          col >= 0 &&
+          col < BOARD_SIZE &&
+          state.aiBoard.shots[row][col] === null
+        );
+      },
+      hasEnemyShipAt(row, col) {
+        return Boolean(state.aiBoard.grid[row][col]);
+      },
+      hasPlayerShipAt(row, col) {
+        return Boolean(state.playerBoard.grid[row][col]);
+      },
+      isEnemyFleetDefeated() {
+        return isFleetDefeated(state.aiBoard);
+      },
+      firePlayerShot(row, col) {
+        return resolveSinglePlayerShot(row, col);
+      },
+      markEnemyRadarPing(row, col) {
+        state.enemyRadarPings.add(`${row},${col}`);
+      },
+      revealEnemyShipCells(count) {
+        return revealRandomEnemyShipCells(count);
+      },
+      repairPlayerCells(amount) {
+        return repairDamagedPlayerCells(amount);
+      },
+      notifyAiBlocked(row, col) {
+        if (state.ai) {
+          state.ai.notifyResult(row, col, { outcome: 'miss' });
         }
-      }
-    });
+      },
+      triggerShieldFlash
+    };
+  }
+
+  function applyBattleStartPassives() {
+    AUG_ENGINE.onBattleStart(state.run.towerAugments, createAugmentContext());
   }
 
   function addSkillCharge(skillId, amount) {
@@ -581,104 +632,22 @@
       return;
     }
 
-    // 1) 소나 스캔 스킬(턴 소모 없음) 처리
-    if (state.selectedSkillId === 'sonar_3x3') {
-      executeSonarSkill(row, col);
+    const ctx = createAugmentContext();
+
+    // 1) 일반 포격 또는 선택된 액티브 스킬 실행 (augments-engine.js 에 위임)
+    const shotResult = AUG_ENGINE.executeSkill(state.selectedSkillId, row, col, ctx);
+    if (!shotResult.executed) {
       return;
     }
 
-    // 2) 일반 포격 또는 광역 공격 스킬 처리
-    const skillId = state.selectedSkillId;
-    const targets = AUG_ENGINE.getSkillTargetCells(skillId, row, col, BOARD_SIZE);
-    const validTargets = targets.filter(
-      (pt) => state.aiBoard.shots[pt.row][pt.col] === null
-    );
-
-    if (validTargets.length === 0) {
+    // 턴을 소모하지 않는 스킬(예: 3×3 소나 탐지)이면 화면만 갱신하고 턴 유지
+    if (!shotResult.consumesTurn) {
+      renderAll();
       return;
     }
 
-    if (skillId) {
-      state.skillCharges[skillId] = Math.max(0, (state.skillCharges[skillId] || 0) - 1);
-      const skillDef = AUG_ENGINE.getSkillDefinition(skillId);
-      addLog(
-        `플레이어 [스킬: ${skillDef ? skillDef.shortName : skillId}] → ${formatCoord(row, col)} 일제 포격!`,
-        'augment'
-      );
-      state.selectedSkillId = null;
-    }
-
-    const passives = AUG_ENGINE.computePassiveSummary(state.run.towerAugments);
-    let anyShipSunk = false;
-    const hitCoordsThisAction = [];
-
-    for (const pt of validTargets) {
-      const outcome = resolveSinglePlayerShot(pt.row, pt.col);
-      if (outcome === 'hit' || outcome === 'sunk') {
-        hitCoordsThisAction.push(pt);
-      }
-      if (outcome === 'sunk') {
-        anyShipSunk = true;
-      }
-    }
-
-    // [영구 증강] 연쇄 유폭 탄두: 명중 시 확률적으로 인접 미공격 칸 1곳 자동 추가 포격
-    if (passives.chainHitChance > 0 && hitCoordsThisAction.length > 0 && !isFleetDefeated(state.aiBoard)) {
-      if (Math.random() < passives.chainHitChance) {
-        const origin = hitCoordsThisAction[Math.floor(Math.random() * hitCoordsThisAction.length)];
-        const neighbors = [
-          { row: origin.row - 1, col: origin.col },
-          { row: origin.row + 1, col: origin.col },
-          { row: origin.row, col: origin.col - 1 },
-          { row: origin.row, col: origin.col + 1 }
-        ].filter(
-          (n) =>
-            n.row >= 0 &&
-            n.row < BOARD_SIZE &&
-            n.col >= 0 &&
-            n.col < BOARD_SIZE &&
-            state.aiBoard.shots[n.row][n.col] === null
-        );
-
-        if (neighbors.length > 0) {
-          const bonus = neighbors[Math.floor(Math.random() * neighbors.length)];
-          addLog(
-            `[영구 증강] 연쇄 유폭 발동! ${formatCoord(bonus.row, bonus.col)} 자동 추가 타격!`,
-            'augment'
-          );
-          const chainOutcome = resolveSinglePlayerShot(bonus.row, bonus.col);
-          if (chainOutcome === 'sunk') {
-            anyShipSunk = true;
-          }
-        }
-      }
-    }
-
-    // [영구 증강] 탄착 분석 컴퓨터: 누적 N회 명중마다 자동 정찰
-    if (
-      passives.hitStreakThreshold > 0 &&
-      hitCoordsThisAction.length > 0 &&
-      !isFleetDefeated(state.aiBoard)
-    ) {
-      state.hitStreakCounter += hitCoordsThisAction.length;
-      while (state.hitStreakCounter >= passives.hitStreakThreshold) {
-        state.hitStreakCounter -= passives.hitStreakThreshold;
-        const found = revealRandomEnemyShipCells(passives.hitStreakReveal);
-        if (found.length > 0) {
-          const txt = found.map((c) => formatCoord(c.row, c.col)).join(', ');
-          addLog(`[영구 증강] 탄착 분석 완료 → 적 좌표(${txt}) 추가 탐지!`, 'augment');
-        }
-      }
-    }
-
-    // [영구 증강] 격침 추진 오버클럭: 함선 침몰 시 추가 공격 턴 획득
-    if (anyShipSunk && passives.extraTurnOnSunk > 0 && !isFleetDefeated(state.aiBoard)) {
-      state.extraPlayerTurns += passives.extraTurnOnSunk;
-      addLog(
-        `[영구 증강] 격침 추진 발동! 추가 공격 기회 +${passives.extraTurnOnSunk} 획득!`,
-        'augment'
-      );
-    }
+    // 2) 플레이어 포격 직후 발동하는 영구 패시브 훅 실행 (연쇄 유폭 · 탄착 분석 · 격침 추진)
+    AUG_ENGINE.onAfterPlayerShot(state.run.towerAugments, shotResult, ctx);
 
     state.playerRoundActions += 1;
 
@@ -746,29 +715,6 @@
     return result.outcome;
   }
 
-  function executeSonarSkill(row, col) {
-    state.skillCharges.sonar_3x3 = Math.max(0, (state.skillCharges.sonar_3x3 || 0) - 1);
-    state.selectedSkillId = null;
-
-    const area = AUG_ENGINE.getSkillTargetCells('sonar_3x3', row, col, BOARD_SIZE);
-    let detectedCount = 0;
-
-    for (const pt of area) {
-      const hasShip = Boolean(state.aiBoard.grid[pt.row][pt.col]);
-      const unshot = state.aiBoard.shots[pt.row][pt.col] === null;
-      if (hasShip && unshot) {
-        state.enemyRadarPings.add(`${pt.row},${pt.col}`);
-        detectedCount += 1;
-      }
-    }
-
-    addLog(
-      `[소나 탐지] ${formatCoord(row, col)} 중심 3×3 스캔 완료 → 적 함선 ${detectedCount}칸 포착! (턴 유지)`,
-      'augment'
-    );
-    renderAll();
-  }
-
   /* ========================================================================
      5. AI 턴 & 라운드 증강 판정 (기본 5교전)
      ======================================================================== */
@@ -791,35 +737,17 @@
 
     const coordText = formatCoord(shot.row, shot.col);
     const modeTag = state.ai.getLastModeLabel();
-    const occupant = state.playerBoard.grid[shot.row][shot.col];
-    const passives = AUG_ENGINE.computePassiveSummary(state.run.towerAugments);
+    const ctx = createAugmentContext();
 
     state.lastAiShot = { row: shot.row, col: shot.col };
 
-    let blockedByDefense = false;
-
-    if (occupant) {
-      // 1) 회피 기동 증강 판정
-      if (passives.evasionChance > 0 && Math.random() < passives.evasionChance) {
-        blockedByDefense = true;
-        state.ai.notifyResult(shot.row, shot.col, { outcome: 'miss' });
-        triggerShieldFlash('player', shot.row, shot.col);
-        addLog(
-          `[영구 증강] 회피 기동 성공! 적 AI [${modeTag}]의 ${coordText} 포격을 회피했습니다!`,
-          'augment'
-        );
-      } else if (state.playerShield > 0) {
-        // 2) 아군 방어막 흡수 판정
-        blockedByDefense = true;
-        state.playerShield -= 1;
-        state.ai.notifyResult(shot.row, shot.col, { outcome: 'miss' });
-        triggerShieldFlash('player', shot.row, shot.col);
-        addLog(
-          `[방어막] 적 AI [${modeTag}]의 ${coordText} 명중탄을 차단했습니다! (남은 방어막: ${state.playerShield})`,
-          'augment'
-        );
-      }
-    }
+    // 회피 기동 / 아군 방어막 차단 판정 (augments-engine.js 에 위임)
+    const blockedByDefense = AUG_ENGINE.onBeforePlayerHit(
+      state.run.towerAugments,
+      shot,
+      modeTag,
+      ctx
+    );
 
     if (!blockedByDefense) {
       const result = applyShot(state.playerBoard, shot.row, shot.col);
@@ -855,19 +783,8 @@
       state.aiRoundActions = 0;
       state.roundNumber += 1;
 
-      // 매 라운드 완료 보급형 영구 증강 발동
-      Object.entries(passives.roundSkills).forEach(([skillId, charges]) => {
-        if (charges > 0) {
-          addSkillCharge(skillId, charges);
-          const skillDef = AUG_ENGINE.getSkillDefinition(skillId);
-          if (skillDef) {
-            addLog(
-              `[영구 증강] 라운드 보급선: [${skillDef.shortName}] +${charges} 자동 보급!`,
-              'augment'
-            );
-          }
-        }
-      });
+      // 매 라운드 완료 보급형 영구 증강 발동 (augments-engine.js 에 위임)
+      AUG_ENGINE.onRoundComplete(state.run.towerAugments, ctx);
 
       openAugmentDraft('round');
       return;
@@ -925,57 +842,7 @@
 
   function applyRoundAugment(augmentDef) {
     state.roundAugmentsPicked.push(augmentDef);
-    const eff = augmentDef.effect || {};
-
-    switch (eff.type) {
-      case 'skill_charge':
-        addSkillCharge(eff.skillId, eff.charges || 1);
-        addLog(`[라운드 증강] ${augmentDef.name} 획득! 하단 전술 스킬에서 선택해 사용하세요.`, 'augment');
-        break;
-
-      case 'instant_reveal': {
-        const revealed = revealRandomEnemyShipCells(eff.count || 1);
-        const coords = revealed.map((c) => formatCoord(c.row, c.col)).join(', ');
-        addLog(
-          revealed.length > 0
-            ? `[라운드 증강] ${augmentDef.name} 발동 → 적 함선 좌표(${coords}) 포착!`
-            : `[라운드 증강] ${augmentDef.name} 발동 (탐지 가능한 미발견 좌표 없음)`,
-          'augment'
-        );
-        break;
-      }
-
-      case 'instant_shield':
-        state.playerShield += eff.amount || 1;
-        addLog(
-          `[라운드 증강] ${augmentDef.name} 발동 → 아군 방어막 +${eff.amount || 1} (현재 ${state.playerShield})`,
-          'augment'
-        );
-        break;
-
-      case 'instant_repair': {
-        const repaired = repairDamagedPlayerCells(eff.amount || 1);
-        if (repaired > 0) {
-          addLog(`[라운드 증강] ${augmentDef.name} 발동 → 아군 피격 부위 ${repaired}칸 수리 완료!`, 'augment');
-        } else {
-          state.playerShield += 1;
-          addLog(`[라운드 증강] ${augmentDef.name} → 수리할 피격 부위가 없어 방어막 +1 대체 지급!`, 'augment');
-        }
-        break;
-      }
-
-      case 'instant_extra_turn':
-        state.extraPlayerTurns += eff.amount || 1;
-        addLog(
-          `[라운드 증강] ${augmentDef.name} 발동 → 이번 턴 추가 공격 기회 +${eff.amount || 1} 획득!`,
-          'augment'
-        );
-        break;
-
-      default:
-        addLog(`[라운드 증강] ${augmentDef.name} 선택`, 'augment');
-        break;
-    }
+    AUG_ENGINE.applyRoundAugment(augmentDef, createAugmentContext());
   }
 
   function addTowerAugment(augmentDef) {

@@ -17,7 +17,7 @@ battle space/
 │   ├── assets-config.js        # ★ 이미지(PNG/JPG) 경로 & 함선 규격 설정 파일
 │   ├── tower-config.js         # ★ 탑 등반 층별 적 이름 / AI 난이도 / 방어막 설정 파일
 │   ├── augments-data.js        # ★ 증강 추가·수정·삭제 전용 데이터 파일 (가장 자주 편집하는 곳)
-│   ├── augments-engine.js      # 증강 추첨(3지선다), 패시브 합산, 액티브 스킬 범위 계산 엔진
+│   ├── augments-engine.js      # ★ 증강 통합 엔진 (추첨, 액티브 스킬·라운드 효과·패시브 훅 실행)
 │   ├── ai.js                   # 알고리즘 기반 상대 AI (무작위 / 탐색&추적 / 확률 밀도)
 │   └── game.js                 # 메인 게임 엔진 (탑 진행, 라운드 카운터, 배치/전투/렌더링)
 └── assets/                     # ★ 교체 가능한 임시 삼각형 도형 PNG 이미지 16종
@@ -117,10 +117,16 @@ window.AUGMENTS_CONFIG = {
 - `createEndlessFloor(floorNumber)`: 5층 클리어 이후 6층+ 무한 등반 시 층별 적 스펙을 자동 생성합니다.
 
 ### 5-2. `js/augments-engine.js`
-- `getEnabledPool(poolType)`: `enabled !== false`인 증강만 추려냅니다.
-- `rollDraftChoices(poolType, ownedTowerAugments, count)`: Fisher-Yates 셔플로 중복 없는 3지선다를 뽑습니다. 영구 증강은 `maxStacks`에 도달한 항목을 자동으로 제외합니다.
-- `computePassiveSummary(ownedTowerAugments)`: 보유 중인 모든 영구 증강의 스택을 합산해 `game.js`가 즉시 참조할 수 있는 패시브 요약 객체를 만듭니다.
-- `getSkillTargetCells(skillId, row, col, boardSize)`: `line_h`, `line_v`, `cross`, `sonar_3x3`의 타겟 좌표를 보드 경계 내에서 계산합니다(호버 미리보기와 실제 발사 모두 공용 사용).
+- **추첨 & 합산**:
+  - `getEnabledPool(poolType)` / `rollDraftChoices(poolType, ownedTowerAugments, count)`: 활성 증강 필터링 및 Fisher-Yates 3지선다 추첨 (`maxStacks` 도달 항목 자동 제외)
+  - `computePassiveSummary(ownedTowerAugments)`: 보유 중인 모든 영구 증강의 스택을 합산해 패시브 요약 객체 생성
+- **액티브 스킬 통합 (`skillHandlers` + `executeSkill` + `getSkillTargetCells`)**:
+  - `line_h`, `line_v`, `cross`, `sonar_3x3`의 **범위 계산(`getTargetCells`)과 실제 실행(`execute`)**을 한 객체에 묶어 관리합니다.
+- **라운드 증강 즉시 효과 (`roundEffectHandlers` + `applyRoundAugment`)**:
+  - `skill_charge`, `instant_reveal`, `instant_shield`, `instant_repair`, `instant_extra_turn` 실행 로직이 한곳에 모여 있습니다.
+- **영구 패시브 전투 4개 훅**:
+  - `onBattleStart` (개전 방어막·정찰·스킬), `onAfterPlayerShot` (연쇄 유폭·탄착 분석·격침 추가 턴), `onBeforePlayerHit` (회피·방어막 차단), `onRoundComplete` (5교전 라운드 보급)
+- **새 효과 타입·스킬 추가 방법**: `game.js`를 수정할 필요 없이 `augments-data.js`에 데이터를 추가하고, 이 파일의 `skillHandlers` / `roundEffectHandlers` / 패시브 훅만 편집하면 됩니다.
 
 ### 5-3. `js/ai.js` (`BattleshipAI`)
 - `random` (무작위 탐색): 미공격 칸 중 무작위 선택 (1층 기본)
