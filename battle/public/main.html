@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="ko">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>게임 이름</title>
+</head>
+<script src="/socket.io/socket.io.js">
+</script>
+<script>
+  const socket = io({ autoConnect: false });
+</script>
+
+<body>
+  <div role="group" aria-label="account">
+    <button type="button" id="open_account" onclick="location.href='login.html'">회원가입/로그인</button>
+    <button type="button" id="my_account">내 계정</button>
+  </div>
+
+  <div role="group" aria-label="create">
+    <button type="button" id="create_room" aria-controls="room_setup" aria-expanded="false">방 생성</button>
+    <div id="room_setup" hidden>
+      <p>
+        <label for="room_name">방 이름</label>
+        <input type="text" id="room_name" name="room_name" placeholder="방 이름을 입력하세요">
+      </p>
+      <div role="group" aria-label="경기 방식">
+        <label><input type="radio" name="room_type" value="1v1" checked> 1:1</label>
+        <label><input type="radio" name="room_type" value="4"> 4강</label>
+        <label><input type="radio" name="room_type" value="8"> 8강</label>
+      </div>
+      <p>참가 코드 <output id="room_code"></output></p>
+      <button type="button" id="create_room_submit">생성하기</button>
+    </div>
+    <button type="button" id="join_room">방 참가</button>
+  </div>
+
+  <div role="group" aria-label="join">
+    <button type="button" id="ai_mode" onclick="location.href = 'index.html'">ai 대전</button>
+    <button type="button" id="open_tower" onclick="location.href='tower/'">AI 탑 등반</button>
+    
+    <button type="button" id="random_match">랜덤 매칭</button>
+    <button type="button" id="cancel_match" disabled>매칭 취소</button>
+    <p id="match_status" role="status"></p>
+  </div>
+
+  <script>
+    const create_room = document.getElementById('create_room');
+    const room_setup = document.getElementById('room_setup');
+    const room_name_input = document.getElementById("room_name");
+    const create_room_submit = document.getElementById("create_room_submit");
+    const code = document.getElementById("room_code");
+
+    create_room.addEventListener('click', () => {
+      const open = room_setup.hidden;
+      room_setup.hidden = !open;
+      create_room.setAttribute('aria-expanded', String(open));
+      if (open) {
+        document.getElementById("room_name").focus();
+      }
+    });
+    create_room_submit.addEventListener("click", () =>{
+      const room_name = room_name_input.value;
+      const room_type = document.querySelector("input[name='room_type']:checked").value;
+      socket.connect();
+      socket.emit("create_room", {room_name,room_type});
+    });
+    socket.on('room_created', (data) => {
+        code.textContent = data.room_code;
+    });
+
+    socket.on('room_error', (message) => {
+        alert(message);
+    });
+  </script>
+
+  <script>
+    const random_match = document.getElementById("random_match");
+    random_match.addEventListener('click', () => {
+      socket.connect();
+      socket.emit('random_match')
+      cancel_match.disabled = false;
+    })
+    const cancel_match = document.getElementById("cancel_match");
+    cancel_match.addEventListener("click", () => {
+      socket.disconnect();
+      cancel_match.disabled = true;
+    })
+    socket.on("match_found", (match_id) => {
+      location.href = `index.html?match_id=${match_id}`;
+    });
+
+
+  </script>
+</body>
+
+</html>

@@ -1,0 +1,774 @@
+/* ==========================================================================
+   BATTLESHIP DEMO - 스타일시트
+   - 클래식 배틀쉽 보드게임 감성(해군 블루 + 레드 포인트)과 깔끔한 전술 UI
+   - --cell-size 변수로 격자, 함선 스프라이트, 마커의 좌표를 1px 오차 없이 정렬
+   ========================================================================== */
+
+:root {
+  --bg-page: #071324;
+  --bg-panel: #0e1f38;
+  --bg-panel-soft: #13294b;
+  --border-subtle: rgba(148, 197, 255, 0.2);
+  --border-strong: rgba(56, 189, 248, 0.45);
+
+  --text-main: #f1f5f9;
+  --text-muted: #94a3b8;
+
+  --accent-blue: #38bdf8;
+  --accent-red: #ef4444;
+  --accent-green: #22c55e;
+  --accent-amber: #f59e0b;
+
+  /* 격자 한 칸의 크기 (반응형 미디어 쿼리에서 함께 조정) */
+  --cell-size: 42px;
+  --label-size: 28px;
+  --radius-md: 12px;
+  --radius-sm: 8px;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  font-family: "Segoe UI", "Malgun Gothic", -apple-system, BlinkMacSystemFont, sans-serif;
+  background: radial-gradient(circle at top, #102a4c 0%, var(--bg-page) 65%);
+  color: var(--text-main);
+  min-height: 100vh;
+  line-height: 1.5;
+}
+
+code {
+  background: rgba(15, 23, 42, 0.75);
+  border: 1px solid var(--border-subtle);
+  border-radius: 4px;
+  padding: 1px 6px;
+  font-family: Consolas, "Courier New", monospace;
+  font-size: 0.85em;
+  color: var(--accent-blue);
+}
+
+.hidden {
+  display: none !important;
+}
+
+/* 전체 레이아웃 컨테이너 */
+.app-shell {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 20px 18px 36px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* ==========================================================================
+   상단 헤더
+   ========================================================================== */
+
+.top-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 14px;
+  background: linear-gradient(135deg, #102542 0%, #0b192e 100%);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 14px 20px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
+}
+
+.brand-area {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.brand-emblem {
+  width: 52px;
+  height: 52px;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+
+.brand-text h1 {
+  font-size: 1.55rem;
+  letter-spacing: 0.14em;
+  color: #ffffff;
+  line-height: 1.15;
+}
+
+.subtitle {
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
+.header-controls {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.control-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.88rem;
+  color: var(--text-muted);
+}
+
+.control-group select {
+  background: var(--bg-panel-soft);
+  color: var(--text-main);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  padding: 7px 12px;
+  font-size: 0.88rem;
+  cursor: pointer;
+}
+
+.phase-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 6px 14px;
+  border-radius: 999px;
+  font-size: 0.82rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  background: rgba(56, 189, 248, 0.16);
+  border: 1px solid rgba(56, 189, 248, 0.5);
+  color: var(--accent-blue);
+}
+
+.phase-badge.phase-battle {
+  background: rgba(239, 68, 68, 0.18);
+  border-color: rgba(239, 68, 68, 0.55);
+  color: #fca5a5;
+}
+
+.phase-badge.phase-gameover {
+  background: rgba(245, 158, 11, 0.18);
+  border-color: rgba(245, 158, 11, 0.55);
+  color: #fcd34d;
+}
+
+/* ==========================================================================
+   상태 안내 바 & 마커 범례
+   ========================================================================== */
+
+.status-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border-subtle);
+  border-left: 4px solid var(--accent-blue);
+  border-radius: var(--radius-sm);
+  padding: 12px 16px;
+}
+
+#status-message {
+  font-size: 0.96rem;
+  font-weight: 600;
+}
+
+.marker-legend {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  font-size: 0.84rem;
+  color: var(--text-muted);
+}
+
+.legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.legend-item img {
+  width: 20px;
+  height: 20px;
+  object-fit: contain;
+}
+
+/* ==========================================================================
+   게임 종료 배너
+   ========================================================================== */
+
+.result-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px;
+  padding: 18px 22px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-strong);
+  background: linear-gradient(135deg, rgba(34, 197, 94, 0.22), rgba(14, 31, 56, 0.95));
+}
+
+.result-banner.defeat {
+  border-color: rgba(239, 68, 68, 0.6);
+  background: linear-gradient(135deg, rgba(239, 68, 68, 0.22), rgba(14, 31, 56, 0.95));
+}
+
+.result-content h2 {
+  font-size: 1.35rem;
+  margin-bottom: 4px;
+}
+
+.result-content p {
+  font-size: 0.92rem;
+  color: #cbd5e1;
+}
+
+/* ==========================================================================
+   공통 버튼 스타일
+   ========================================================================== */
+
+.btn {
+  border: none;
+  border-radius: var(--radius-sm);
+  padding: 9px 15px;
+  font-size: 0.88rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 0.12s ease, background-color 0.15s ease, opacity 0.15s ease;
+}
+
+.btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+}
+
+.btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.btn-primary {
+  background: linear-gradient(135deg, #2563eb, #0284c7);
+  color: #ffffff;
+  box-shadow: 0 4px 14px rgba(37, 99, 235, 0.35);
+}
+
+.btn-primary:hover:not(:disabled) {
+  background: linear-gradient(135deg, #3b82f6, #0ea5e9);
+}
+
+.btn-secondary {
+  background: var(--bg-panel-soft);
+  color: var(--text-main);
+  border: 1px solid var(--border-strong);
+}
+
+.btn-secondary:hover:not(:disabled) {
+  background: #1b3863;
+}
+
+.btn-ghost {
+  background: transparent;
+  color: var(--text-muted);
+  border: 1px solid var(--border-subtle);
+}
+
+.btn-ghost:hover:not(:disabled) {
+  color: var(--text-main);
+  border-color: var(--border-strong);
+}
+
+/* ==========================================================================
+   함선 배치 패널 (Setup Phase)
+   ========================================================================== */
+
+.setup-panel {
+  background: var(--bg-panel);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.setup-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.setup-header h2 {
+  font-size: 1.05rem;
+  margin-bottom: 4px;
+}
+
+.hint-text {
+  font-size: 0.84rem;
+  color: var(--text-muted);
+}
+
+.setup-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ship-dock {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 10px;
+}
+
+.dock-item {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: rgba(9, 21, 39, 0.7);
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+  text-align: left;
+  color: var(--text-main);
+}
+
+.dock-item:hover {
+  border-color: var(--accent-blue);
+}
+
+.dock-item.selected {
+  border-color: var(--accent-blue);
+  background: rgba(56, 189, 248, 0.14);
+  box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.35);
+}
+
+.dock-item.placed {
+  opacity: 0.58;
+  border-color: rgba(34, 197, 94, 0.45);
+}
+
+.dock-item-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+.dock-status {
+  font-size: 0.74rem;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.16);
+  color: var(--text-muted);
+}
+
+.dock-item.placed .dock-status {
+  background: rgba(34, 197, 94, 0.18);
+  color: #86efac;
+}
+
+.dock-preview {
+  height: 28px;
+  display: flex;
+  align-items: center;
+}
+
+.dock-preview img {
+  height: 100%;
+  max-width: 100%;
+  object-fit: contain;
+}
+
+/* ==========================================================================
+   전투 HUD (Battle Phase)
+   ========================================================================== */
+
+.battle-hud {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 12px 18px;
+}
+
+.hud-stats {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+
+.stat-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 112px;
+  padding: 6px 12px;
+  border-radius: var(--radius-sm);
+  background: rgba(9, 21, 39, 0.65);
+  border: 1px solid var(--border-subtle);
+}
+
+.stat-label {
+  font-size: 0.74rem;
+  color: var(--text-muted);
+}
+
+.stat-card strong {
+  font-size: 1.05rem;
+  color: #ffffff;
+}
+
+/* ==========================================================================
+   메인 2개 보드 영역
+   ========================================================================== */
+
+.boards-stage {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+
+.board-card {
+  background: var(--bg-panel);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  box-shadow: 0 12px 26px rgba(0, 0, 0, 0.28);
+}
+
+.board-card.player-card {
+  border-top: 3px solid #2563eb;
+}
+
+.board-card.enemy-card {
+  border-top: 3px solid #ef4444;
+}
+
+.board-card-header {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.board-card-header h2 {
+  font-size: 1rem;
+  letter-spacing: 0.04em;
+}
+
+.board-tag {
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  padding: 3px 9px;
+  border-radius: 999px;
+}
+
+.board-tag.blue {
+  background: rgba(37, 99, 235, 0.25);
+  color: #93c5fd;
+  border: 1px solid rgba(59, 130, 246, 0.45);
+}
+
+.board-tag.red {
+  background: rgba(239, 68, 68, 0.25);
+  color: #fca5a5;
+  border: 1px solid rgba(239, 68, 68, 0.45);
+}
+
+/* 좌표 라벨(A~J, 1~10) + 10x10 격자 프레임 */
+.board-frame {
+  display: grid;
+  grid-template-columns: var(--label-size) calc(var(--cell-size) * 10);
+  grid-template-rows: var(--label-size) calc(var(--cell-size) * 10);
+  user-select: none;
+}
+
+.col-labels {
+  display: grid;
+  grid-template-columns: repeat(10, var(--cell-size));
+  align-items: center;
+  justify-items: center;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.row-labels {
+  display: grid;
+  grid-template-rows: repeat(10, var(--cell-size));
+  align-items: center;
+  justify-items: center;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+/* 3개 레이어(바다 격자 -> 함선 스프라이트 -> 공격 마커)를 겹쳐 배치 */
+.board-viewport {
+  position: relative;
+  width: calc(var(--cell-size) * 10);
+  height: calc(var(--cell-size) * 10);
+  border: 2px solid rgba(56, 189, 248, 0.45);
+  border-radius: 6px;
+  overflow: hidden;
+  background-color: #0b2545;
+}
+
+.board-grid {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: repeat(10, var(--cell-size));
+  grid-template-rows: repeat(10, var(--cell-size));
+  z-index: 1;
+}
+
+.cell {
+  width: var(--cell-size);
+  height: var(--cell-size);
+  background-size: cover;
+  background-position: center;
+  border: 1px solid rgba(148, 197, 255, 0.14);
+  position: relative;
+  transition: background-color 0.1s ease, box-shadow 0.1s ease;
+}
+
+/* 배치/공격 가능 셀 호버 효과 */
+.board-grid.interactive .cell:hover {
+  box-shadow: inset 0 0 0 2px rgba(56, 189, 248, 0.85);
+  cursor: crosshair;
+}
+
+.cell.preview-valid {
+  box-shadow: inset 0 0 0 999px rgba(34, 197, 94, 0.35), inset 0 0 0 2px #4ade80;
+}
+
+.cell.preview-invalid {
+  box-shadow: inset 0 0 0 999px rgba(239, 68, 68, 0.4), inset 0 0 0 2px #f87171;
+}
+
+.cell.last-shot {
+  box-shadow: inset 0 0 0 2px #facc15;
+}
+
+/* 함선 레이어 (클릭 이벤트는 아래 셀로 통과) */
+.ship-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.ship-sprite-wrap {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px;
+}
+
+.ship-sprite-wrap.vertical-rotated {
+  transform-origin: 0 0;
+  transform: rotate(90deg);
+}
+
+.ship-sprite-wrap.is-sunk {
+  opacity: 0.72;
+  filter: saturate(0.55) brightness(0.85);
+}
+
+.ship-sprite-img {
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+  display: block;
+}
+
+/* 이미지 파일 누락 시 표시되는 비상용 도형(삼각형) 폴백 */
+.fallback-triangle {
+  width: 82%;
+  height: 76%;
+  background: rgba(56, 189, 248, 0.75);
+  clip-path: polygon(0 0, 100% 50%, 0 100%);
+}
+
+/* 공격 마커(명중/빗나감/침몰) 레이어 */
+.marker-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 3;
+}
+
+.marker-wrap {
+  position: absolute;
+  width: var(--cell-size);
+  height: var(--cell-size);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 5px;
+  animation: markerPop 0.2s ease-out;
+}
+
+.marker-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+@keyframes markerPop {
+  0% {
+    transform: scale(0.45);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+/* 보드 하단 함대 생존 현황 */
+.fleet-status {
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.fleet-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.76rem;
+  background: rgba(9, 21, 39, 0.75);
+  border: 1px solid var(--border-subtle);
+  color: #e2e8f0;
+}
+
+.fleet-pill img {
+  height: 14px;
+  width: auto;
+  object-fit: contain;
+}
+
+.fleet-pill.sunk {
+  text-decoration: line-through;
+  opacity: 0.48;
+  border-color: rgba(239, 68, 68, 0.45);
+  color: #fca5a5;
+}
+
+/* ==========================================================================
+   전투 기록 로그 패널
+   ========================================================================== */
+
+.log-panel {
+  background: var(--bg-panel);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 14px 18px;
+}
+
+.log-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.log-header h3 {
+  font-size: 0.92rem;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+}
+
+.asset-note {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.battle-log {
+  list-style: none;
+  max-height: 150px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 0.86rem;
+}
+
+.battle-log li {
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: rgba(9, 21, 39, 0.65);
+  border-left: 3px solid var(--border-strong);
+}
+
+.battle-log li.log-hit {
+  border-left-color: var(--accent-red);
+  color: #fecaca;
+}
+
+.battle-log li.log-sunk {
+  border-left-color: var(--accent-amber);
+  background: rgba(245, 158, 11, 0.12);
+  color: #fde68a;
+  font-weight: 700;
+}
+
+.battle-log li.log-system {
+  border-left-color: var(--accent-blue);
+  color: #bae6fd;
+}
+
+/* ==========================================================================
+   반응형 조정
+   ========================================================================== */
+
+@media (max-width: 1080px) {
+  .boards-stage {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 520px) {
+  :root {
+    --cell-size: 30px;
+    --label-size: 22px;
+  }
+
+  .app-shell {
+    padding: 12px 10px 28px;
+  }
+
+  .brand-text h1 {
+    font-size: 1.25rem;
+  }
+}
