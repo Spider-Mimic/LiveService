@@ -1372,6 +1372,211 @@ code {
 }
 
 /* ==========================================================================
+   별도 메인 UI (로비 / PvE · PvP 모드 선택 화면)
+   ========================================================================== */
+
+.main-menu-screen {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 28px 18px 42px;
+}
+
+.main-menu-shell {
+  width: 100%;
+  max-width: 1020px;
+  display: flex;
+  flex-direction: column;
+  gap: 26px;
+}
+
+.main-hero {
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.main-hero-emblem {
+  width: 78px;
+  height: 78px;
+  object-fit: contain;
+  filter: drop-shadow(0 0 18px rgba(56, 189, 248, 0.35));
+}
+
+.main-hero h1 {
+  font-size: 2.2rem;
+  letter-spacing: 0.16em;
+  color: #ffffff;
+}
+
+.main-hero-sub {
+  font-size: 0.95rem;
+  color: var(--text-muted);
+}
+
+.mode-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+}
+
+.mode-card {
+  background: linear-gradient(155deg, rgba(16, 37, 66, 0.96) 0%, rgba(9, 21, 39, 0.96) 100%);
+  border: 1px solid var(--border-subtle);
+  border-radius: 16px;
+  padding: 22px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.38);
+}
+
+.mode-card.pve-card {
+  border-top: 3px solid var(--accent-blue);
+}
+
+.mode-card.pvp-card {
+  border-top: 3px solid #f59e0b;
+}
+
+.mode-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.mode-pill {
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+}
+
+.mode-pill.pve-pill {
+  background: rgba(56, 189, 248, 0.18);
+  border: 1px solid rgba(56, 189, 248, 0.5);
+  color: #7dd3fc;
+}
+
+.mode-pill.pvp-pill {
+  background: rgba(245, 158, 11, 0.18);
+  border: 1px solid rgba(251, 191, 36, 0.55);
+  color: #fde047;
+}
+
+.mode-meta {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+.mode-card h2 {
+  font-size: 1.32rem;
+  color: #ffffff;
+}
+
+.mode-desc {
+  font-size: 0.88rem;
+  color: #cbd5e1;
+}
+
+.mode-bullets {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  font-size: 0.84rem;
+  color: #cbd5e1;
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  background: rgba(6, 15, 30, 0.65);
+  border: 1px solid var(--border-subtle);
+  flex-grow: 1;
+}
+
+.mode-bullets li::before {
+  content: "▸ ";
+  color: var(--accent-blue);
+  font-weight: 700;
+}
+
+.pvp-form {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  background: rgba(6, 15, 30, 0.65);
+  border: 1px solid var(--border-subtle);
+}
+
+.pvp-field-row {
+  display: grid;
+  grid-template-columns: 112px 1fr;
+  align-items: center;
+  gap: 10px;
+}
+
+.pvp-field-row label {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.pvp-field-row input,
+.pvp-field-row select {
+  width: 100%;
+  background: var(--bg-panel-soft);
+  color: var(--text-main);
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  padding: 7px 10px;
+  font-size: 0.84rem;
+}
+
+.pvp-checkbox-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.83rem;
+  color: #e2e8f0;
+  cursor: pointer;
+  margin-top: 2px;
+}
+
+.mode-file-hint {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+.mode-start-btn {
+  width: 100%;
+  padding: 12px 16px;
+  font-size: 0.95rem;
+  margin-top: auto;
+}
+
+.btn-pvp {
+  background: linear-gradient(135deg, #d97706, #ea580c);
+  color: #ffffff;
+  box-shadow: 0 4px 16px rgba(234, 88, 12, 0.35);
+}
+
+.btn-pvp:hover:not(:disabled) {
+  background: linear-gradient(135deg, #f59e0b, #f97316);
+}
+
+.btn-sm {
+  padding: 6px 11px;
+  font-size: 0.8rem;
+}
+
+/* ==========================================================================
    반응형 조정
    ========================================================================== */
 
@@ -1381,6 +1586,12 @@ code {
   }
 
   .augments-strip {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 820px) {
+  .mode-grid {
     grid-template-columns: 1fr;
   }
 }

@@ -14,7 +14,6 @@
 
   const CONFIG = window.GAME_CONFIG;
   const ASSETS = window.ASSETS_CONFIG;
-  const TOWER = window.TOWER_CONFIG;
   const AUGMENTS = window.AUGMENTS_CONFIG;
   const AUG_ENGINE = window.AugmentEngine;
 
@@ -69,12 +68,20 @@
     btnStartBattle: document.getElementById('btn-start-battle'),
 
     battleHud: document.getElementById('battle-hud'),
+    hudStats: document.querySelector('#battle-hud .hud-stats'),
     statFloor: document.getElementById('stat-floor'),
     statTurn: document.getElementById('stat-turn'),
     statShields: document.getElementById('stat-shields'),
     statAccuracy: document.getElementById('stat-accuracy'),
     statPlayerAlive: document.getElementById('stat-player-alive'),
     statAiAlive: document.getElementById('stat-ai-alive'),
+    playerTimerCard: null,
+    opponentTimerCard: null,
+    statPlayerTimerLabel: null,
+    statPlayerTimer: null,
+    statOpponentTimerLabel: null,
+    statOpponentTimer: null,
+    roundGaugeBox: document.querySelector('.round-gauge-box'),
     btnNewRun: document.getElementById('btn-new-run'),
     unitTimersStrip: document.getElementById('unit-timers-strip'),
     skillBar: document.getElementById('skill-bar'),
@@ -133,12 +140,25 @@
       totalHits: 0
     },
 
-    /* 현재 섹터 전투 상태 */
+    /* 활성 게임 모드 핸들러 (window.PveMode | window.PvpMode) */
+    modeHandler: window.PveMode,
+    playerName: '아군 함대',
+
+    /* 현재 섹터/매치 전투 상태 */
     floorInfo: null,
+    opponentName: '',
     playerBoard: null,
     aiBoard: null,
     ai: null,
     aiTimerId: null,
+
+    /* PvP 전용 양쪽 턴 제한시간 타이머 상태 (PvE에서는 비활성) */
+    turnTimer: {
+      limitSeconds: 0,
+      playerRemaining: 0,
+      opponentRemaining: 0,
+      intervalId: null
+    },
 
     battleTurn: 0,
     roundNumber: 1,
@@ -378,17 +398,162 @@
   }
 
   function getFloorInfo(floorNumber) {
-    const defined = TOWER.floors.find((f) => f.floor === floorNumber);
-    if (defined) return defined;
-    return TOWER.createEndlessFloor(floorNumber);
+    return state.modeHandler.getMatchInfo(floorNumber);
   }
 
   function resolveFloorAiDifficulty(floorInfo) {
-    const override = dom.aiDifficulty.value;
-    if (override && override !== 'auto') {
-      return override;
+    return state.modeHandler.resolveDifficulty(floorInfo, dom.aiDifficulty.value);
+  }
+
+  function isTurnTimerEnabled() {
+    return Boolean(state.modeHandler && state.modeHandler.useTurnTimer);
+  }
+
+  function getTurnTimeLimitSeconds() {
+    if (!isTurnTimerEnabled()) return 0;
+    const difficulty = state.floorInfo
+      ? resolveFloorAiDifficulty(state.floorInfo)
+      : 'hunt-target';
+    return state.modeHandler.getTurnTimeLimitSeconds(difficulty);
+  }
+
+  function stopTurnTimer() {
+    if (state.turnTimer.intervalId !== null) {
+      window.clearInterval(state.turnTimer.intervalId);
+      state.turnTimer.intervalId = null;
     }
-    return floorInfo.aiDifficulty;
+  }
+
+  function resetTurnTimersToLimit() {
+    const limit = getTurnTimeLimitSeconds();
+    state.turnTimer.limitSeconds = limit;
+    state.turnTimer.playerRemaining = limit;
+    state.turnTimer.opponentRemaining = limit;
+  }
+
+  function startTurnTimerFor(side) {
+    stopTurnTimer();
+
+    if (!isTurnTimerEnabled()) {
+      renderTurnTimerUI();
+      return;
+    }
+
+    const limit = getTurnTimeLimitSeconds();
+    state.turnTimer.limitSeconds = limit;
+
+    if (side === 'player') {
+      state.turnTimer.playerRemaining = limit;
+    } else {
+      state.turnTimer.opponentRemaining = limit;
+    }
+
+    renderTurnTimerUI();
+
+    if (state.phase !== 'battle' || state.pendingDraft || limit <= 0) {
+      return;
+    }
+
+    state.turnTimer.intervalId = window.setInterval(() => {
+      tickTurnTimer(side);
+    }, 1000);
+  }
+
+  function tickTurnTimer(side) {
+    if (
+      !isTurnTimerEnabled() ||
+      state.phase !== 'battle' ||
+      state.pendingDraft ||
+      state.turn !== side
+    ) {
+      stopTurnTimer();
+      return;
+    }
+
+    if (side === 'player') {
+      state.turnTimer.playerRemaining = Math.max(0, state.turnTimer.playerRemaining - 1);
+      renderTurnTimerUI();
+      renderHeaderAndStatus();
+
+      if (state.turnTimer.playerRemaining <= 0) {
+        stopTurnTimer();
+        handlePlayerTurnTimeout();
+      }
+      return;
+    }
+
+    state.turnTimer.opponentRemaining = Math.max(0, state.turnTimer.opponentRemaining - 1);
+    renderTurnTimerUI();
+    renderHeaderAndStatus();
+
+    if (state.turnTimer.opponentRemaining <= 0) {
+      stopTurnTimer();
+      handleOpponentTurnTimeout();
+    }
+  }
+
+  /* 아직 선택(사격)되지 않은 빈칸(미공격 칸) 중 완전 무작위 1칸 선택 */
+  function pickRandomUnshotCell(board) {
+    if (!board) return null;
+    const emptyCells = [];
+    for (let r = 0; r < board.size; r++) {
+      for (let c = 0; c < board.size; c++) {
+        if (board.shots[r][c] === null) {
+          emptyCells.push({ row: r, col: c });
+        }
+      }
+    }
+    if (emptyCells.length === 0) return null;
+    return emptyCells[Math.floor(Math.random() * emptyCells.length)];
+  }
+
+  function handlePlayerTurnTimeout() {
+    if (
+      !isTurnTimerEnabled() ||
+      state.phase !== 'battle' ||
+      state.turn !== 'player' ||
+      state.isBusy ||
+      state.pendingDraft
+    ) {
+      return;
+    }
+
+    state.selectedSkillId = null;
+    const target = pickRandomUnshotCell(state.aiBoard);
+    if (target) {
+      addLog(
+        `[시간 초과] ${state.playerName} 턴 제한시간(${state.turnTimer.limitSeconds}초) 종료 → 빈칸 ${formatCoord(target.row, target.col)} 무작위 선택!`,
+        'system'
+      );
+      handleEnemyGridClick(target.row, target.col);
+      return;
+    }
+
+    transitionToOpponentTurn();
+  }
+
+  function handleOpponentTurnTimeout() {
+    if (
+      !isTurnTimerEnabled() ||
+      state.phase !== 'battle' ||
+      state.turn !== 'ai' ||
+      state.pendingDraft
+    ) {
+      return;
+    }
+
+    clearPendingAiTimer();
+    const target = pickRandomUnshotCell(state.playerBoard);
+    if (target) {
+      addLog(
+        `[시간 초과] ${state.opponentName} 턴 제한시간(${state.turnTimer.limitSeconds}초) 종료 → 빈칸 ${formatCoord(target.row, target.col)} 무작위 선택!`,
+        'system'
+      );
+      runAiTurn(target);
+      return;
+    }
+
+    runAiTurn();
   }
 
   /* ========================================================================
@@ -507,8 +672,85 @@
 
   function initGame() {
     applyStaticAssets();
+    ensureTurnTimerDom();
     bindEvents();
+  }
+
+  /* PvP 전용 양쪽 턴 타이머 카드 생성 (PvE에서는 자동 숨김) */
+  function ensureTurnTimerDom() {
+    if (dom.hudStats && !dom.statPlayerTimer) {
+      const playerCard = document.createElement('div');
+      playerCard.className = 'stat-card hidden';
+      playerCard.innerHTML =
+        '<span class="stat-label" id="stat-player-timer-label">아군 턴 시간</span>' +
+        '<strong id="stat-player-timer">20초</strong>';
+
+      const oppCard = document.createElement('div');
+      oppCard.className = 'stat-card hidden';
+      oppCard.innerHTML =
+        '<span class="stat-label" id="stat-opponent-timer-label">상대 턴 시간</span>' +
+        '<strong id="stat-opponent-timer">20초</strong>';
+
+      dom.hudStats.appendChild(playerCard);
+      dom.hudStats.appendChild(oppCard);
+
+      dom.playerTimerCard = playerCard;
+      dom.opponentTimerCard = oppCard;
+      dom.statPlayerTimerLabel = playerCard.querySelector('#stat-player-timer-label');
+      dom.statPlayerTimer = playerCard.querySelector('#stat-player-timer');
+      dom.statOpponentTimerLabel = oppCard.querySelector('#stat-opponent-timer-label');
+      dom.statOpponentTimer = oppCard.querySelector('#stat-opponent-timer');
+    }
+  }
+
+  function syncDifficultyControlForMode() {
+    const controlGroup = dom.aiDifficulty ? dom.aiDifficulty.closest('.control-group') : null;
+    const showControl = Boolean(state.modeHandler.showDifficultyControl);
+
+    if (controlGroup) {
+      controlGroup.classList.toggle('hidden', !showControl);
+    }
+
+    if (!showControl) {
+      return;
+    }
+
+    const diffLabel = document.querySelector('label[for="ai-difficulty"]');
+    if (diffLabel) {
+      diffLabel.textContent = state.modeHandler.getDifficultyControlLabel();
+    }
+
+    if (dom.aiDifficulty) {
+      const labels = state.modeHandler.getDifficultyOptionLabels();
+      Array.from(dom.aiDifficulty.options).forEach((opt) => {
+        if (labels[opt.value]) {
+          opt.textContent = labels[opt.value];
+        }
+      });
+      dom.aiDifficulty.value = 'auto';
+    }
+  }
+
+  function startMode(modeId, options) {
+    clearPendingAiTimer();
+    stopTurnTimer();
+
+    if (modeId === 'pvp' && window.PvpMode) {
+      window.PvpMode.configureSession(options);
+      state.modeHandler = window.PvpMode;
+    } else {
+      state.modeHandler = window.PveMode;
+    }
+
+    state.playerName = state.modeHandler.getDefaultPlayerName();
+    state.opponentName = '';
+    syncDifficultyControlForMode();
     startNewRun();
+  }
+
+  function pauseAndCleanup() {
+    clearPendingAiTimer();
+    stopTurnTimer();
   }
 
   function applyStaticAssets() {
@@ -538,6 +780,7 @@
 
   function startNewRun() {
     clearPendingAiTimer();
+    stopTurnTimer();
 
     state.run = {
       floor: 1,
@@ -557,16 +800,32 @@
     state.bibleArmed = false;
 
     dom.battleLog.innerHTML = '';
-    addLog('BATTLE SPACE — 새로운 SF 우주 전함 원정이 시작되었습니다! 6척의 우주 전함을 배치하고 출격하세요.', 'system');
+    if (state.modeHandler.id === 'pvp') {
+      addLog(
+        `BATTLE SPACE [PvP] — ${state.playerName}님의 대전이 준비되었습니다! 6척의 우주 전함을 배치하고 대전을 시작하세요.`,
+        'system'
+      );
+    } else {
+      addLog(
+        'BATTLE SPACE [PvE] — 새로운 SF 우주 전함 원정이 시작되었습니다! 6척의 우주 전함을 배치하고 출격하세요.',
+        'system'
+      );
+    }
 
     prepareFloorSetup(1);
   }
 
   function prepareFloorSetup(floorNumber) {
     clearPendingAiTimer();
+    stopTurnTimer();
 
     state.run.floor = floorNumber;
     state.floorInfo = getFloorInfo(floorNumber);
+    state.opponentName = state.modeHandler.getOpponentDisplayName(
+      state.floorInfo,
+      state.opponentName
+    );
+    resetTurnTimersToLimit();
     state.phase = 'setup';
     state.turn = 'player';
     state.isBusy = false;
@@ -631,8 +890,11 @@
     restoreSavedShipLayout(state.playerBoard, state.run.savedShipLayout);
     selectNextUnplacedShip();
 
+    const timerNote = isTurnTimerEnabled()
+      ? ` (양쪽 턴 제한시간: ${state.turnTimer.limitSeconds}초)`
+      : '';
     addLog(
-      `=== [${state.floorInfo.title}] ${state.floorInfo.enemyName} 조우 준비 ===`,
+      `=== [${state.floorInfo.title}] ${state.opponentName} 조우 준비${timerNote} ===`,
       'system'
     );
     renderAll();
@@ -665,12 +927,22 @@
     state.enemyHoverCell = null;
 
     AUG_ENGINE.onBattleStart(state.run.towerAugments, createAugmentContext());
+    resetTurnTimersToLimit();
 
+    const timerText = isTurnTimerEnabled()
+      ? `양쪽 턴 제한시간 ${state.turnTimer.limitSeconds}초`
+      : '제한시간 없음';
+    const roundText = state.modeHandler.useRoundAugments
+      ? ` · ${AUGMENTS.exchangesPerRound}교전마다 라운드 증강`
+      : '';
     addLog(
-      `${state.floorInfo.title} 전투 개시! (${AUGMENTS.exchangesPerRound}교전마다 라운드 증강 선택)`,
+      `${state.floorInfo.title} — [${state.opponentName}]와(과) 교전 개시! (${timerText}${roundText})`,
       'system'
     );
     renderAll();
+    if (isTurnTimerEnabled()) {
+      startTurnTimerFor('player');
+    }
   }
 
   /* AugmentEngine 에 전달할 게임 상태 조작 컨텍스트 */
@@ -955,20 +1227,46 @@
       return;
     }
 
+    // PvP 통신 확장 훅 호출 (PvP 모드에서만 존재)
+    if (typeof state.modeHandler.onLocalPlayerAction === 'function') {
+      state.modeHandler.onLocalPlayerAction({
+        skillId: state.selectedSkillId,
+        row,
+        col,
+        turn: state.battleTurn
+      });
+    }
+
     // 추가 공격 기회가 있으면 플레이어 턴 유지
     if (state.extraPlayerTurns > 0) {
       state.extraPlayerTurns -= 1;
       addLog('추가 공격 기회 발동! 한 번 더 포격할 수 있습니다.', 'augment');
       renderAll();
+      if (isTurnTimerEnabled()) {
+        startTurnTimerFor('player');
+      }
       return;
     }
 
-    // AI 턴으로 전환
+    transitionToOpponentTurn();
+  }
+
+  function transitionToOpponentTurn() {
     state.turn = 'ai';
     state.isBusy = true;
     renderAll();
 
-    state.aiTimerId = window.setTimeout(runAiTurn, CONFIG.aiDelayMs);
+    if (isTurnTimerEnabled()) {
+      startTurnTimerFor('ai');
+    }
+
+    state.modeHandler.scheduleOpponentTurn({
+      aiDelayMs: CONFIG.aiDelayMs,
+      turnLimitSeconds: state.turnTimer.limitSeconds,
+      scheduleAiShot(delayMs) {
+        state.aiTimerId = window.setTimeout(runAiTurn, delayMs);
+      }
+    });
   }
 
   function resolveSinglePlayerShot(row, col) {
@@ -1017,26 +1315,28 @@
      5. AI 턴, 성경 오차, 유닛 피격 훅, 턴 타이머 & 라운드 증강 판정
      ======================================================================== */
 
-  function runAiTurn() {
+  function runAiTurn(forcedShot) {
     state.aiTimerId = null;
+    stopTurnTimer();
     if (state.phase !== 'battle') return;
 
     const remainingPlayerUnitDims = state.playerBoard.ships
       .filter((u) => !u.sunk)
       .map((u) => ({ width: u.width, height: u.height }));
 
-    const rawShot = state.ai.chooseShot(state.playerBoard.shots, remainingPlayerUnitDims);
+    const rawShot =
+      forcedShot || state.ai.chooseShot(state.playerBoard.shots, remainingPlayerUnitDims);
     if (!rawShot) {
       state.isBusy = false;
       state.turn = 'player';
       renderAll();
+      startTurnTimerFor('player');
       return;
     }
 
     const ctx = createAugmentContext();
-    const modeTag = state.ai.getLastModeLabel();
 
-    // [아이템: 성경] 활성화 시 적이 선택한 칸에서 1칸 오차 적용
+    // [아이템: 성경] 활성화 시 상대가 선택한 칸에서 1칸 오차 적용
     const shot = AUG_ENGINE.onEnemyAim(rawShot, ctx);
     const coordText = formatCoord(shot.row, shot.col);
     state.lastAiShot = { row: shot.row, col: shot.col };
@@ -1046,15 +1346,15 @@
       state.ai.notifyResult(shot.row, shot.col, result);
 
       if (result.outcome === 'miss') {
-        addLog(`적 AI [${modeTag}] → ${coordText} 빗나감`, 'normal');
+        addLog(`${state.opponentName} → ${coordText} 빗나감`, 'normal');
       } else if (result.outcome === 'hit') {
         const label = result.unit.kind === 'structure' ? '구조물' : '우주선';
-        addLog(`적 AI [${modeTag}] → ${coordText} 아군 ${result.unit.shortName}(${label}) 피격!`, 'hit');
+        addLog(`${state.opponentName} → ${coordText} 아군 ${result.unit.shortName}(${label}) 피격!`, 'hit');
         AUG_ENGINE.onPlayerUnitHit(result.unit, result.outcome, ctx);
       } else if (result.outcome === 'sunk') {
         const label = result.unit.kind === 'structure' ? '구조물' : '우주선';
         addLog(
-          `적 AI [${modeTag}] → ${coordText} 아군 ${result.unit.shortName}(${label}) 파괴!`,
+          `${state.opponentName} → ${coordText} 아군 ${result.unit.shortName}(${label}) 파괴!`,
           'sunk'
         );
         AUG_ENGINE.onPlayerUnitHit(result.unit, result.outcome, ctx);
@@ -1076,17 +1376,22 @@
     state.isBusy = false;
     state.turn = 'player';
 
-    // 라운드 증강 조건 확인 (나·적 5회씩 교전)
-    const needed = AUGMENTS.exchangesPerRound || 5;
-    if (state.playerRoundActions >= needed && state.aiRoundActions >= needed) {
-      state.playerRoundActions = 0;
-      state.aiRoundActions = 0;
-      state.roundNumber += 1;
-      openAugmentDraft('round');
-      return;
+    // 라운드 증강 조건 확인 (활성화된 모드에서 나·상대 N회씩 교전)
+    if (state.modeHandler.useRoundAugments) {
+      const needed = AUGMENTS.exchangesPerRound || 5;
+      if (state.playerRoundActions >= needed && state.aiRoundActions >= needed) {
+        state.playerRoundActions = 0;
+        state.aiRoundActions = 0;
+        state.roundNumber += 1;
+        openAugmentDraft('round');
+        return;
+      }
     }
 
     renderAll();
+    if (isTurnTimerEnabled()) {
+      startTurnTimerFor('player');
+    }
   }
 
   /* ========================================================================
@@ -1094,6 +1399,8 @@
      ======================================================================== */
 
   function openAugmentDraft(draftType) {
+    stopTurnTimer();
+
     const choices = AUG_ENGINE.rollDraftChoices(
       draftType,
       state.run.towerAugments,
@@ -1105,6 +1412,9 @@
         proceedAfterTowerDraft();
       } else {
         renderAll();
+        if (state.phase === 'battle') {
+          startTurnTimerFor('player');
+        }
       }
       return;
     }
@@ -1152,58 +1462,80 @@
     }
 
     renderAll();
+    if (state.phase === 'battle' && state.turn === 'player') {
+      startTurnTimerFor('player');
+    }
+  }
+
+  function buildModeOutcomeContext() {
+    const aliveStructures = getStructuresOnly(state.playerBoard).filter((u) => !u.sunk).length;
+    return {
+      currentFloor: state.run.floor,
+      matchInfo: state.floorInfo,
+      opponentName: state.opponentName,
+      enemiesDefeated: state.run.enemiesDefeated,
+      totalTowerStacks: getTotalTowerStacks(),
+      accuracy: getRunAccuracy(),
+      aliveStructures,
+      addLog,
+      incrementEnemiesDefeated() {
+        state.run.enemiesDefeated += 1;
+      },
+      openAugmentDraft,
+      advanceToFloor(nextFloor) {
+        prepareFloorSetup(nextFloor);
+      },
+      showBossClearBanner(title, summary) {
+        state.phase = 'boss_clear';
+        dom.resultBanner.classList.remove('defeat');
+        dom.resultTitle.textContent = title;
+        dom.resultSummary.textContent = summary;
+        dom.btnContinueEndless.classList.remove('hidden');
+        renderAll();
+      },
+      showDefeatBanner(title, summary, logText) {
+        state.phase = 'gameover';
+        state.isBusy = false;
+        state.pendingDraft = null;
+        dom.resultBanner.classList.add('defeat');
+        dom.resultTitle.textContent = title;
+        dom.resultSummary.textContent = summary;
+        dom.btnContinueEndless.classList.add('hidden');
+        if (logText) addLog(logText, 'hit');
+        renderAll();
+      },
+      showPvpResultBanner(isWin, title, summary) {
+        state.phase = isWin ? 'boss_clear' : 'gameover';
+        state.isBusy = false;
+        state.pendingDraft = null;
+        dom.resultBanner.classList.toggle('defeat', !isWin);
+        dom.resultTitle.textContent = title;
+        dom.resultSummary.textContent = summary;
+        dom.btnContinueEndless.classList.add('hidden');
+        renderAll();
+      }
+    };
   }
 
   function handleFloorVictory() {
     clearPendingAiTimer();
+    stopTurnTimer();
     state.isBusy = false;
-    state.run.enemiesDefeated += 1;
-
-    addLog(
-      `=== ${state.floorInfo.title} [${state.floorInfo.enemyName}] 격파 완료! 핵심 증강을 선택하세요. ===`,
-      'sunk'
-    );
-
-    openAugmentDraft('tower');
+    state.modeHandler.handleVictory(buildModeOutcomeContext());
   }
 
   function proceedAfterTowerDraft() {
-    const finalDefinedFloor = TOWER.floors[TOWER.floors.length - 1].floor;
-
-    if (state.run.floor === finalDefinedFloor) {
-      state.phase = 'boss_clear';
-      dom.resultBanner.classList.remove('defeat');
-      dom.resultTitle.textContent = '★ 은하 전선 제패! 제국 초거대 우주전함 기함단을 격침했습니다! ★';
-      dom.resultSummary.textContent =
-        `5전구 보스 클리어 · 총 격파 ${state.run.enemiesDefeated}함대 · 보유 핵심 증강 ${getTotalTowerStacks()}개 · 누적 명중률 ${getRunAccuracy()}%`;
-      dom.btnContinueEndless.classList.remove('hidden');
-      renderAll();
+    if (typeof state.modeHandler.handleAfterTowerDraft === 'function') {
+      state.modeHandler.handleAfterTowerDraft(buildModeOutcomeContext());
       return;
     }
-
     prepareFloorSetup(state.run.floor + 1);
   }
 
   function finishRunDefeat() {
     clearPendingAiTimer();
-    state.phase = 'gameover';
-    state.isBusy = false;
-    state.pendingDraft = null;
-
-    const aliveStructures = getStructuresOnly(state.playerBoard).filter((u) => !u.sunk).length;
-    const structureNote = aliveStructures > 0 ? ' (구조물만 남아 패배)' : '';
-
-    dom.resultBanner.classList.add('defeat');
-    dom.resultTitle.textContent = `함대전 패배 — ${state.run.floor}전구 (${state.floorInfo.enemyName})${structureNote}`;
-    dom.resultSummary.textContent =
-      `격파한 적 ${state.run.enemiesDefeated}함대 · 획득 핵심 증강 ${getTotalTowerStacks()}개 · 누적 명중률 ${getRunAccuracy()}%`;
-    dom.btnContinueEndless.classList.add('hidden');
-
-    addLog(
-      `=== ${state.run.floor}전구에서 아군 우주 전함이 모두 격침되었습니다${structureNote}. 적 함대 배치가 공개됩니다. ===`,
-      'hit'
-    );
-    renderAll();
+    stopTurnTimer();
+    state.modeHandler.handleDefeat(buildModeOutcomeContext());
   }
 
   function getTotalTowerStacks() {
@@ -1222,6 +1554,7 @@
   }
 
   function toggleOrientation() {
+    if (!state.playerBoard) return;
     if (state.phase === 'battle' && state.selectedSkillId === 'neutron_laser') {
       state.laserAxis = state.laserAxis === 'horizontal' ? 'vertical' : 'horizontal';
       renderHeaderAndStatus();
@@ -1315,8 +1648,9 @@
     renderAugmentTrays();
     renderAugmentModal();
 
-    dom.playerBoardSizeTag.textContent = `${state.playerBoard.size}×${state.playerBoard.size} · SPACE FLEET`;
-    dom.enemyBoardSizeTag.textContent = `${state.aiBoard.size}×${state.aiBoard.size} · ENEMY FLEET`;
+    const labels = state.modeHandler.getLabels(state.run.floor);
+    dom.playerBoardSizeTag.textContent = `${state.playerBoard.size}×${state.playerBoard.size} · ${state.playerName}`;
+    dom.enemyBoardSizeTag.textContent = `${state.aiBoard.size}×${state.aiBoard.size} · ${state.opponentName || labels.enemyBoardTagSuffix}`;
 
     renderShipLayer(dom.playerShipLayer, state.playerBoard, true);
     renderShipLayer(
@@ -1342,63 +1676,59 @@
 
   function renderTowerHeader() {
     const info = state.floorInfo;
-    dom.towerFloorTitle.textContent = `${info.title} — ${info.enemyName}`;
+    dom.towerFloorTitle.textContent = state.modeHandler.getHeaderTitle(info, state.opponentName);
     dom.towerEnemyDesc.textContent = info.description;
 
-    const activeAi = resolveFloorAiDifficulty(info);
-    const aiText =
-      activeAi === 'random'
-        ? '무작위 탐색'
-        : activeAi === 'probability'
-          ? '확률 밀도 사격통제'
-          : '탐색 & 추적';
-    const shieldText = state.enemyShield > 0 ? ` · 적 방어막 ${state.enemyShield}` : '';
-    dom.towerEnemyBadge.textContent = `${aiText}${shieldText}`;
+    const activeDiff = resolveFloorAiDifficulty(info);
+    dom.towerEnemyBadge.textContent = state.modeHandler.getHeaderBadgeText(
+      info,
+      activeDiff,
+      state.enemyShield
+    );
     dom.towerEnemyBadge.classList.toggle('boss-badge', Boolean(info.isBoss));
 
     dom.towerProgressNodes.innerHTML = '';
-    const floorList = TOWER.floors.map((f) => f.floor);
-    if (state.run.floor > floorList[floorList.length - 1]) {
-      floorList.push(state.run.floor);
-    }
-
-    floorList.forEach((fNum) => {
+    const nodes = state.modeHandler.getProgressNodes(state.run.floor);
+    nodes.forEach((n) => {
       const node = document.createElement('span');
       node.className = 'tower-node';
-      if (fNum < state.run.floor) node.classList.add('cleared');
-      if (fNum === state.run.floor) node.classList.add('current');
-      if (fNum % 5 === 0) node.classList.add('boss');
-      node.textContent = fNum % 5 === 0 ? `${fNum}S ★` : `${fNum}S`;
+      if (n.cleared) node.classList.add('cleared');
+      if (n.current) node.classList.add('current');
+      if (n.boss) node.classList.add('boss');
+      node.textContent = n.text;
       dom.towerProgressNodes.appendChild(node);
     });
   }
 
   function renderHeaderAndStatus() {
+    const labels = state.modeHandler.getLabels(state.run.floor);
     dom.phaseBadge.classList.remove('phase-battle', 'phase-gameover');
+    dom.btnNewRun.textContent = labels.restartButton;
+    dom.btnPlayAgain.textContent = labels.playAgainButton;
 
     if (state.phase === 'setup') {
-      dom.phaseBadge.textContent = `${state.run.floor}전구 배치`;
+      dom.phaseBadge.textContent = labels.setupBadge;
       const allMovable = getAllPlayerMovableShipDefs();
       const placedCount = getShipsOnly(state.playerBoard).length;
       const remaining = allMovable.length - placedCount;
       dom.statusMessage.textContent =
         remaining > 0
-          ? `${state.run.floor}전구 출격 준비: 아군 전함 구역에 우주 전함을 배치하세요. (남은 전함: ${remaining}척)`
-          : `${state.run.floor}전구 출격 준비 완료! 진형을 조정하거나 [${state.run.floor}전구 출격]을 누르세요.`;
+          ? `${labels.setupBadge} 준비: 아군 전함 구역에 우주 전함을 배치하세요. (남은 전함: ${remaining}척)`
+          : `${labels.setupBadge} 완료! 진형을 조정하거나 [${labels.startButton}]을 누르세요.`;
       dom.setupPanel.classList.remove('hidden');
       dom.battleHud.classList.add('hidden');
       dom.resultBanner.classList.add('hidden');
       dom.playerGrid.classList.add('interactive');
       dom.enemyGrid.classList.remove('interactive');
     } else if (state.phase === 'battle') {
-      dom.phaseBadge.textContent = `${state.run.floor}전구 교전 중`;
+      dom.phaseBadge.textContent = labels.battleBadge;
       dom.phaseBadge.classList.add('phase-battle');
 
       if (state.pendingDraft) {
         dom.statusMessage.textContent =
           state.pendingDraft.type === 'round'
             ? '5교전 라운드 완료! 아래 팝업에서 라운드 증강 1개를 선택하세요.'
-            : '적 함대 격멸! 핵심 영구 증강 1개를 선택하세요.';
+            : '상대 함대 격멸! 핵심 영구 증강 1개를 선택하세요.';
       } else if (state.selectedSkillId) {
         const skillDef = AUG_ENGINE.getSkillDefinition(state.selectedSkillId);
         const extraHint =
@@ -1407,11 +1737,16 @@
             : '';
         dom.statusMessage.textContent =
           `[스킬 선택됨: ${skillDef.name}]${extraHint} 적 함대 레이더에서 목표 좌표를 클릭하세요!`;
+      } else if (isTurnTimerEnabled()) {
+        dom.statusMessage.textContent =
+          state.turn === 'player'
+            ? `${state.playerName} 턴 (남은 시간 ${state.turnTimer.playerRemaining}초) — 우측 레이더에서 좌표를 클릭하거나 스킬/아이템을 사용하세요.`
+            : `${state.opponentName} 턴 (남은 시간 ${state.turnTimer.opponentRemaining}초) — 좌표를 조준하는 중입니다...`;
       } else {
         dom.statusMessage.textContent =
           state.turn === 'player'
             ? '아군 함대 턴 — 적 함대 레이더(우측)에서 함포 사격 좌표를 클릭하거나 하단 스킬/아이템을 사용하세요.'
-            : `${state.floorInfo.enemyName} 사격통제 AI가 좌표를 조준하는 중입니다...`;
+            : `${state.opponentName} 사격통제 AI가 좌표를 조준하는 중입니다...`;
       }
 
       dom.setupPanel.classList.add('hidden');
@@ -1424,12 +1759,20 @@
       );
     } else {
       dom.phaseBadge.textContent =
-        state.phase === 'boss_clear' ? '은하 제패!' : '함대 전멸';
+        state.modeHandler.id === 'pvp'
+          ? state.phase === 'boss_clear'
+            ? 'PvP 승리!'
+            : 'PvP 종료'
+          : state.phase === 'boss_clear'
+            ? '은하 제패!'
+            : '함대 전멸';
       dom.phaseBadge.classList.add('phase-gameover');
       dom.statusMessage.textContent =
-        state.phase === 'boss_clear'
-          ? '5전구 보스 함대를 격침했습니다! 6전구 무한 심우주 전선을 계속하거나 새 원정을 시작할 수 있습니다.'
-          : '모든 아군 우주 전함이 격침되었습니다. 1전구부터 새 원정에 도전해 보세요.';
+        state.modeHandler.id === 'pvp'
+          ? 'PvP 매치가 종료되었습니다. 재대전을 시작하거나 메인 메뉴로 돌아갈 수 있습니다.'
+          : state.phase === 'boss_clear'
+            ? '5전구 보스 함대를 격침했습니다! 6전구 무한 심우주 전선을 계속하거나 새 원정을 시작할 수 있습니다.'
+            : '모든 아군 우주 전함이 격침되었습니다. 1전구부터 새 원정에 도전해 보세요.';
       dom.setupPanel.classList.add('hidden');
       dom.battleHud.classList.remove('hidden');
       dom.resultBanner.classList.remove('hidden');
@@ -1439,6 +1782,7 @@
   }
 
   function renderSetupControls() {
+    const labels = state.modeHandler.getLabels(state.run.floor);
     dom.btnRotate.textContent =
       state.orientation === 'horizontal' ? '방향: 가로 (R)' : '방향: 세로 (R)';
 
@@ -1446,15 +1790,15 @@
     const placedIds = new Set(state.playerBoard.ships.map((s) => s.id));
     const placedMovableCount = allMovable.filter((s) => placedIds.has(s.id)).length;
     dom.btnStartBattle.disabled = placedMovableCount < allMovable.length;
-    dom.btnStartBattle.textContent = `${state.run.floor}전구 출격`;
+    dom.btnStartBattle.textContent = labels.startButton;
 
     const hasStructures = state.run.lockedStructures.length > 0;
     dom.setupFloorNote.textContent =
       state.run.floor === 1
-        ? '우주 전함을 선택한 뒤 아군 전함 구역을 클릭해 배치하세요. (R 키 / 우클릭 회전, 배치된 전함 클릭 시 회수)'
+        ? labels.setupFirstNote
         : hasStructures
           ? '이전 진형이 유지되었습니다. 구조물은 어떤 경우에도 이동할 수 없으며, 우주 전함만 재배치할 수 있습니다.'
-          : '이전 전구의 우주 전함 진형이 자동 유지되었습니다. 원하는 대로 수정하거나 바로 출격하세요!';
+          : '이전 매치의 우주 전함 진형이 자동 유지되었습니다. 원하는 대로 수정하거나 바로 시작하세요!';
 
     dom.shipDock.innerHTML = '';
 
@@ -1492,7 +1836,8 @@
   }
 
   function renderHudAndRoundGauge() {
-    dom.statFloor.textContent = `${state.run.floor}S`;
+    const labels = state.modeHandler.getLabels(state.run.floor);
+    dom.statFloor.textContent = labels.floorStat;
     dom.statTurn.textContent = `${state.battleTurn}T`;
     dom.statShields.textContent = `${state.enemyShield}`;
     dom.statAccuracy.textContent = `${getRunAccuracy()}%`;
@@ -1502,6 +1847,10 @@
     const structTag = playerStructuresAlive > 0 ? ` (구조물 ${playerStructuresAlive})` : '';
     dom.statPlayerAlive.textContent = `${getAliveShipsCount(state.playerBoard)} / ${playerShipsTotal}${structTag}`;
     dom.statAiAlive.textContent = `${getAliveShipsCount(state.aiBoard)} / ${getShipsOnly(state.aiBoard).length}`;
+
+    if (dom.roundGaugeBox) {
+      dom.roundGaugeBox.classList.toggle('hidden', !state.modeHandler.useRoundAugments);
+    }
 
     const needed = AUGMENTS.exchangesPerRound || 5;
     const pCount = Math.min(needed, state.playerRoundActions);
@@ -1515,6 +1864,45 @@
 
     renderPips(dom.roundPlayerPips, pCount, needed, 'player-pip');
     renderPips(dom.roundAiPips, aCount, needed, 'ai-pip');
+    renderTurnTimerUI();
+  }
+
+  function renderTurnTimerUI() {
+    if (!dom.playerTimerCard || !dom.opponentTimerCard) return;
+
+    const showTimers = isTurnTimerEnabled();
+    dom.playerTimerCard.classList.toggle('hidden', !showTimers);
+    dom.opponentTimerCard.classList.toggle('hidden', !showTimers);
+
+    if (!showTimers) return;
+
+    const isBattle = state.phase === 'battle' && !state.pendingDraft;
+    const isPlayerActive = isBattle && state.turn === 'player';
+    const isOpponentActive = isBattle && state.turn === 'ai';
+
+    if (dom.statPlayerTimerLabel) {
+      dom.statPlayerTimerLabel.textContent = `${state.playerName} 턴`;
+    }
+    if (dom.statOpponentTimerLabel) {
+      dom.statOpponentTimerLabel.textContent = `${state.opponentName} 턴`;
+    }
+
+    dom.statPlayerTimer.textContent = `${state.turnTimer.playerRemaining}초`;
+    dom.statOpponentTimer.textContent = `${state.turnTimer.opponentRemaining}초`;
+
+    const playerWarn = isPlayerActive && state.turnTimer.playerRemaining <= 5;
+    const oppWarn = isOpponentActive && state.turnTimer.opponentRemaining <= 5;
+
+    dom.statPlayerTimer.style.color = playerWarn
+      ? '#f87171'
+      : isPlayerActive
+        ? '#38bdf8'
+        : '#94a3b8';
+    dom.statOpponentTimer.style.color = oppWarn
+      ? '#f87171'
+      : isOpponentActive
+        ? '#fbbf24'
+        : '#94a3b8';
   }
 
   function renderUnitTimersStrip() {
@@ -1710,11 +2098,11 @@
       dom.augmentModalSubtitle.textContent =
         `나와 적이 ${AUGMENTS.exchangesPerRound}회씩 교전을 마쳤습니다! 증강 1개를 선택하세요.`;
     } else {
-      dom.augmentModalBadge.textContent = `${state.run.floor}전구 적 함대 격멸 보상`;
+      dom.augmentModalBadge.textContent = `${state.run.floor}전구 상대 함대 격멸 보상`;
       dom.augmentModalBadge.className = 'modal-badge tower-badge';
       dom.augmentModalTitle.textContent = '전구 정복 핵심 증강 선택';
       dom.augmentModalSubtitle.textContent =
-        `${state.floorInfo.enemyName}을(를) 격멸했습니다! 다음 전구로 이어갈 핵심 증강 1개를 선택하세요.`;
+        `${state.opponentName}을(를) 격멸했습니다! 다음 전구로 이어갈 핵심 증강 1개를 선택하세요.`;
     }
 
     dom.augmentCards.innerHTML = '';
@@ -2056,6 +2444,10 @@
 
     // 키보드 단축키: R (배치 회전 / 중성자 레이저 가로·세로 전환), Escape (선택 스킬 취소)
     window.addEventListener('keydown', (event) => {
+      const tag = event.target && event.target.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || !state.playerBoard) {
+        return;
+      }
       if (event.key === 'r' || event.key === 'R') {
         if (state.phase === 'setup' || (state.phase === 'battle' && state.selectedSkillId === 'neutron_laser')) {
           toggleOrientation();
@@ -2084,8 +2476,20 @@
 
     dom.btnStartBattle.addEventListener('click', startBattle);
 
-    dom.btnNewRun.addEventListener('click', startNewRun);
-    dom.btnPlayAgain.addEventListener('click', startNewRun);
+    dom.btnNewRun.addEventListener('click', () => {
+      if (state.modeHandler.id === 'pvp') {
+        prepareFloorSetup(state.run.floor);
+      } else {
+        startNewRun();
+      }
+    });
+    dom.btnPlayAgain.addEventListener('click', () => {
+      if (state.modeHandler.id === 'pvp' && state.modeHandler.getNextRematchNumber) {
+        prepareFloorSetup(state.modeHandler.getNextRematchNumber());
+      } else {
+        startNewRun();
+      }
+    });
     dom.btnContinueEndless.addEventListener('click', () => {
       prepareFloorSetup(state.run.floor + 1);
     });
@@ -2094,13 +2498,27 @@
       if (state.ai && state.floorInfo) {
         state.ai.setDifficulty(resolveFloorAiDifficulty(state.floorInfo));
       }
+      resetTurnTimersToLimit();
+      if (isTurnTimerEnabled() && state.phase === 'battle' && !state.pendingDraft) {
+        startTurnTimerFor(state.turn);
+      }
+      const timerSuffix = isTurnTimerEnabled()
+        ? ` (양쪽 턴 제한시간: ${state.turnTimer.limitSeconds}초)`
+        : '';
       addLog(
-        `AI 알고리즘 설정이 [${dom.aiDifficulty.selectedOptions[0].textContent}] 모드로 변경되었습니다.`,
+        `난이도 설정이 [${dom.aiDifficulty.selectedOptions[0].textContent}] 모드로 변경되었습니다.${timerSuffix}`,
         'system'
       );
       renderTowerHeader();
+      renderHeaderAndStatus();
+      renderTurnTimerUI();
     });
   }
+
+  window.BattleSpaceGame = {
+    startMode,
+    pauseAndCleanup
+  };
 
   window.addEventListener('DOMContentLoaded', initGame);
 })();

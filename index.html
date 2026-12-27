@@ -7,7 +7,85 @@
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
-  <div class="app-shell">
+  <!-- ======================================================================
+       별도 메인 UI (로비 / PvE · PvP 모드 선택 화면)
+       ====================================================================== -->
+  <section id="main-menu-screen" class="main-menu-screen" aria-label="메인 메뉴">
+    <div class="main-menu-shell">
+      <div class="main-hero">
+        <img id="main-ui-emblem" class="main-hero-emblem" src="assets/ui_emblem.png" alt="BATTLE SPACE 엠블럼">
+        <h1>BATTLE SPACE</h1>
+        <p class="main-hero-sub">SF 우주 전함 배틀쉽 · PvE 전구 원정 / PvP 커스텀 대전</p>
+      </div>
+
+      <div class="mode-grid">
+        <!-- PvE 모드 카드 -->
+        <article class="mode-card pve-card">
+          <div class="mode-card-head">
+            <span class="mode-pill pve-pill">PVE MODE</span>
+            <span class="mode-meta">타이머 없음 · 로그라이크 원정</span>
+          </div>
+          <h2>PvE 전구 원정</h2>
+          <p class="mode-desc">
+            현재 상태 그대로 1전구~5전구(BOSS) 및 무한 심우주 전선을 돌파하는 로그라이크 모드입니다.
+            제한시간 없이 6척 편대와 핵심 증강 12종 빌드를 여유롭게 운용할 수 있습니다.
+          </p>
+          <ul class="mode-bullets">
+            <li>턴 제한시간 없음 (자유 전략 사고)</li>
+            <li>5교전 라운드 증강 + 전구 클리어 영구 증강 누적</li>
+            <li>관리 파일: <code>js/pve-mode.js</code> · <code>js/tower-config.js</code></li>
+          </ul>
+          <button id="btn-enter-pve" class="btn btn-primary mode-start-btn" type="button">
+            PvE 원정 시작
+          </button>
+        </article>
+
+        <!-- PvP 모드 카드 (통신 미구현 · 수정 편한 커스텀 PvP 구조) -->
+        <article class="mode-card pvp-card">
+          <div class="mode-card-head">
+            <span class="mode-pill pvp-pill">PVP MODE</span>
+            <span id="pvp-lobby-timer-meta" class="mode-meta">양쪽 턴 30초 고정 · 로컬/커스텀</span>
+          </div>
+          <h2>PvP 함대 대전</h2>
+          <p class="mode-desc">
+            유저 간 대전 설계를 위해 분리된 PvP 모드입니다. 현재는 통신 없이 로컬에서 바로 테스트·수정할 수 있으며,
+            양쪽 유저 모두 턴 제한시간 <strong>30초 고정</strong>이 적용됩니다.
+          </p>
+
+          <div class="pvp-form">
+            <div class="pvp-field-row">
+              <label for="pvp-player-name">내 닉네임</label>
+              <input id="pvp-player-name" type="text" maxlength="18" placeholder="Commander_1P" value="Commander_1P">
+            </div>
+            <div class="pvp-field-row">
+              <label for="pvp-opponent-name">상대 닉네임</label>
+              <input id="pvp-opponent-name" type="text" maxlength="18" placeholder="비워두면 임의 닉네임 자동 배정">
+            </div>
+            <div class="pvp-field-row">
+              <label>턴 제한시간</label>
+              <span id="pvp-fixed-timer-text" class="mode-meta">양쪽 유저 30초 고정</span>
+            </div>
+            <label class="pvp-checkbox-row">
+              <input id="pvp-round-augments" type="checkbox" checked>
+              <span>5교전 라운드 증강 사용</span>
+            </label>
+          </div>
+
+          <p class="mode-file-hint">
+            관리 파일: <code>js/pvp-mode.js</code> (추후 통신 훅 연결 가능)
+          </p>
+          <button id="btn-enter-pvp" class="btn btn-pvp mode-start-btn" type="button">
+            PvP 대전 시작
+          </button>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- ======================================================================
+       인게임 전투 화면 (PvE / PvP 공용 보드 뷰)
+       ====================================================================== -->
+  <div id="game-screen" class="app-shell hidden">
     <!-- 상단 헤더 영역 -->
     <header class="top-header">
       <div class="brand-area">
@@ -29,6 +107,7 @@
           </select>
         </div>
         <span id="phase-badge" class="phase-badge">1전구 배치</span>
+        <button id="btn-back-main" class="btn btn-ghost btn-sm" type="button">메인 메뉴</button>
       </div>
     </header>
 
@@ -233,7 +312,7 @@
       <div class="log-header">
         <h3>함교 전투 기록 (BRIDGE COMBAT LOG)</h3>
         <span class="asset-note">
-          규칙: 구조물은 이동 불가 · 우주 전함 전멸 시(구조물만 남아도) 패배 · 증강 편집: <code>js/augments-data.js</code> · <code>js/augments-engine.js</code>
+          모드 관리: <code>js/pve-mode.js</code> · <code>js/pvp-mode.js</code> · 메인 UI: <code>js/main-ui.js</code> · 증강: <code>js/augments-data.js</code>
         </span>
       </div>
       <ul id="battle-log" class="battle-log"></ul>
@@ -250,12 +329,15 @@
     </div>
   </div>
 
-  <!-- 스크립트 로드 순서: 설정/데이터 -> 엔진/AI -> 메인 컨트롤러 -->
+  <!-- 스크립트 로드 순서: 설정/데이터 -> 엔진/AI -> 모드(PvE/PvP) -> 코어 -> 메인 UI -->
   <script src="js/assets-config.js"></script>
   <script src="js/tower-config.js"></script>
   <script src="js/augments-data.js"></script>
   <script src="js/augments-engine.js"></script>
   <script src="js/ai.js"></script>
+  <script src="js/pve-mode.js"></script>
+  <script src="js/pvp-mode.js"></script>
   <script src="js/game.js"></script>
+  <script src="js/main-ui.js"></script>
 </body>
 </html>
