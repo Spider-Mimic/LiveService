@@ -1,10 +1,9 @@
 /* ==========================================================================
    BATTLE SPACE - 메인 UI (로비 / 모드 선택 화면) 컨트롤러 (js/main-ui.js)
    --------------------------------------------------------------------------
-   - 게임 실행 시 가장 먼저 표시되는 별도 메인 UI 화면(#main-menu-screen)을 관리합니다.
-   - PvE(현재 전구 등반 로그라이크 · 타이머 없음)와
-     PvP(양쪽 턴 30초 고정 · 닉네임 설정 · 통신 미구현 커스텀 구조)를
-     각각 독립적으로 진입할 수 있습니다.
+   - PvE(js/pve-game.js)와 PvP(js/pvp-game.js)를 완전히 독립된 엔진으로 호출합니다.
+   - 모드 전환 또는 메인 메뉴 복귀 시 비활성 엔진의 stop()을 반드시 호출해
+     타이머와 이벤트 충돌을 방지합니다.
    ========================================================================== */
 
 (function (global) {
@@ -30,10 +29,17 @@
     btnBackMain: document.getElementById('btn-back-main')
   };
 
-  function showMainMenu() {
-    if (global.BattleSpaceGame && typeof global.BattleSpaceGame.pauseAndCleanup === 'function') {
-      global.BattleSpaceGame.pauseAndCleanup();
+  function stopAllModes() {
+    if (global.PveGame && typeof global.PveGame.stop === 'function') {
+      global.PveGame.stop();
     }
+    if (global.PvpGame && typeof global.PvpGame.stop === 'function') {
+      global.PvpGame.stop();
+    }
+  }
+
+  function showMainMenu() {
+    stopAllModes();
     if (dom.gameScreen) dom.gameScreen.classList.add('hidden');
     if (dom.mainMenuScreen) dom.mainMenuScreen.classList.remove('hidden');
   }
@@ -68,8 +74,9 @@
   function bindMainUiEvents() {
     if (dom.btnEnterPve) {
       dom.btnEnterPve.addEventListener('click', () => {
+        stopAllModes();
         showGameScreen();
-        global.BattleSpaceGame.startMode('pve');
+        global.PveGame.start();
       });
     }
 
@@ -82,8 +89,9 @@
             ? dom.pvpRoundAugments.checked
             : true
         };
+        stopAllModes();
         showGameScreen();
-        global.BattleSpaceGame.startMode('pvp', pvpOptions);
+        global.PvpGame.start(pvpOptions);
       });
     }
 

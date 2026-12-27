@@ -40,16 +40,20 @@
 
 ---
 
-## 3. 파일 구조 (메인 UI · PvE · PvP 분리 관리)
+## 3. 파일 구조 (메인 UI · PvE · PvP 완전 분리 관리)
 
 - `index.html`: 별도 메인 UI 로비(`#main-menu-screen`) + 인게임 전투 화면(`#game-screen`, 동적 10×10/11×11 보드 2개, 증강 모달)
 - `css/style.css`: 메인 UI 로비 카드, 우주 성운·별빛 배경 테마, `--board-size` 동적 격자, 구조물/SAR/성경 활성화 스타일
-- `js/main-ui.js`: 별도 메인 UI 컨트롤러 (PvE 원정 진입 / PvP 닉네임·난이도·턴 시간·라운드 증강 설정 후 진입 / 메인 메뉴 복귀)
-- `js/pve-mode.js`: **PvE 전용 모드 관리자** — 현재 1~5전구 + 무한 심우주 로그라이크 규칙 관리 (**턴 타이머 없음**)
-- `js/pvp-mode.js`: **PvP 전용 모드 관리자** — `PVP_CONFIG`에서 양쪽 유저 턴 제한시간(**30초 고정**), 임의 닉네임 풀, 전적, 추후 통신 훅(`onLocalPlayerAction`, `scheduleOpponentTurn`)을 독립 수정·관리 (통신 미구현, 난이도 선택 없음)
-- `js/assets-config.js`: 기존 `assets/*.png` 삼각형 에셋 경로 기반 설정 — 기본 6척(`4×1`, `3×1×2`, `2×1×3`)과 특수 2D 우주 전함/구조물(`3×3`, `5×2`, `1×1`, `6×2`) 이미지 경로 관리
-- `js/tower-config.js`: PvE 1~5섹터(보스 포함) 및 6섹터+ 무한 심우주 적 함대 설정
-- `js/augments-data.js`: 핵심 증강 12종 및 액티브 스킬/아이템 6종 데이터 카탈로그
-- `js/augments-engine.js`: 증강 통합 처리 엔진 (드래프트 추첨, 스킬/아이템 실행, 전투 훅)
-- `js/ai.js`: 동적 보드 크기(10×10 / 11×11) 및 2D 유닛(`w×h`) 확률 밀도 계산 지원 AI
-- `js/game.js`: PvE/PvP 공용 2D 보드/배치/전투 코어 (`window.BattleSpaceGame.startMode`로 활성 모드 위임)
+- `js/main-ui.js`: 별도 메인 UI 컨트롤러 (`window.PveGame` / `window.PvpGame` 독립 실행 및 전환 관리)
+- **PvE 전용 파일 (타이머 없음 · 로그라이크 전구 원정)**
+  - `js/tower-config.js`: PvE 1~5전구(보스 포함) 및 6전구+ 무한 심우주 적 함대 설정
+  - `js/pve-mode.js`: PvE 모드 규칙·라벨·승패 흐름 정의
+  - `js/pve-game.js`: PvE 전용 게임 엔진 (`window.PveGame`)
+- **PvP 전용 파일 (양쪽 30초 고정 타이머 · 통신 확장 대상)**
+  - `js/pvp-mode.js`: PvP 설정(`PVP_CONFIG`), 임의 닉네임 풀, 전적, 통신 송수신 훅(`onLocalPlayerAction`, `scheduleOpponentTurn`)
+  - `js/pvp-game.js`: PvP 전용 게임 엔진 (`window.PvpGame` — 양쪽 30초 고정 타이머, 시간 초과 시 빈칸 무작위 선택, 외부 수신 API `applyRemoteShot(row, col)` / `setFirstTurn(side)` 제공)
+- **공용 설정/엔진**
+  - `js/assets-config.js`: 기존 `assets/*.png` 삼각형 에셋 경로 기반 설정 — 기본 6척(`4×1`, `3×1×2`, `2×1×3`)과 특수 2D 우주 전함/구조물(`3×3`, `5×2`, `1×1`, `6×2`) 이미지 경로 관리
+  - `js/augments-data.js`: 핵심 증강 12종 및 액티브 스킬/아이템 6종 데이터 카탈로그
+  - `js/augments-engine.js`: 증강 통합 처리 엔진 (드래프트 추첨, 스킬/아이템 실행, 전투 훅)
+  - `js/ai.js`: 동적 보드 크기(10×10 / 11×11) 및 2D 유닛(`w×h`) 확률 밀도 계산 지원 AI

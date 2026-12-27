@@ -33,7 +33,7 @@
           <ul class="mode-bullets">
             <li>턴 제한시간 없음 (자유 전략 사고)</li>
             <li>5교전 라운드 증강 + 전구 클리어 영구 증강 누적</li>
-            <li>관리 파일: <code>js/pve-mode.js</code> · <code>js/tower-config.js</code></li>
+            <li>관리 파일: <code>js/pve-mode.js</code> · <code>js/pve-game.js</code> · <code>js/tower-config.js</code></li>
           </ul>
           <button id="btn-enter-pve" class="btn btn-primary mode-start-btn" type="button">
             PvE 원정 시작
@@ -72,7 +72,7 @@
           </div>
 
           <p class="mode-file-hint">
-            관리 파일: <code>js/pvp-mode.js</code> (추후 통신 훅 연결 가능)
+            관리 파일: <code>js/pvp-mode.js</code> · <code>js/pvp-game.js</code> (추후 통신 훅 연결 전용)
           </p>
           <button id="btn-enter-pvp" class="btn btn-pvp mode-start-btn" type="button">
             PvP 대전 시작
@@ -312,7 +312,7 @@
       <div class="log-header">
         <h3>함교 전투 기록 (BRIDGE COMBAT LOG)</h3>
         <span class="asset-note">
-          모드 관리: <code>js/pve-mode.js</code> · <code>js/pvp-mode.js</code> · 메인 UI: <code>js/main-ui.js</code> · 증강: <code>js/augments-data.js</code>
+          PvE: <code>js/pve-game.js</code> · PvP: <code>js/pvp-game.js</code> · 메인 UI: <code>js/main-ui.js</code> · 증강: <code>js/augments-data.js</code>
         </span>
       </div>
       <ul id="battle-log" class="battle-log"></ul>
@@ -329,15 +329,16 @@
     </div>
   </div>
 
-  <!-- 스크립트 로드 순서: 설정/데이터 -> 엔진/AI -> 모드(PvE/PvP) -> 코어 -> 메인 UI -->
+  <!-- 스크립트 로드 순서: 공용 설정/엔진 -> PvE 전용 -> PvP 전용 -> 메인 UI -->
   <script src="js/assets-config.js"></script>
   <script src="js/tower-config.js"></script>
   <script src="js/augments-data.js"></script>
   <script src="js/augments-engine.js"></script>
   <script src="js/ai.js"></script>
   <script src="js/pve-mode.js"></script>
+  <script src="js/pve-game.js"></script>
   <script src="js/pvp-mode.js"></script>
-  <script src="js/game.js"></script>
+  <script src="js/pvp-game.js"></script>
   <script src="js/main-ui.js"></script>
 </body>
 </html>
