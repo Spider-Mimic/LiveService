@@ -773,7 +773,7 @@
     AUG_ENGINE.onBattleStart(state.run.towerAugments, createAugmentContext());
 
     addLog(
-      `${state.floorInfo.title} — [${state.opponentName}] 교전 개시! (${AUGMENTS.exchangesPerRound}교전마다 라운드 증강)`,
+      `${state.floorInfo.title} — [${state.opponentName}] 교전 개시! (격파 시 다음 라운드 증강 선택)`,
       'system'
     );
     renderAll();
@@ -1922,7 +1922,10 @@
     }
 
     dom.roundAugmentsTray.innerHTML = '';
-    if (state.roundAugmentsPicked.length === 0) {
+    if (!MODE.useRoundAugments) {
+      dom.roundAugmentsTray.innerHTML =
+        '<span class="tray-empty">전투 중 턴 증강 비활성 · 전구(라운드) 격파 시 다음 라운드 증강을 선택합니다.</span>';
+    } else if (state.roundAugmentsPicked.length === 0) {
       dom.roundAugmentsTray.innerHTML =
         `<span class="tray-empty">나와 적이 ${AUGMENTS.exchangesPerRound}번씩 공격하면 라운드 증강을 얻습니다.</span>`;
     } else {

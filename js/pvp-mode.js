@@ -36,7 +36,7 @@
       'StellarPhantom'
     ],
 
-    /* PvP에서 5교전 라운드 증강을 사용할지 여부 (메인 UI에서 토글 가능) */
+    /* PvP에서 다음 라운드(재대전) 진입 시 증강 선택을 사용할지 여부 (메인 UI에서 토글 가능) */
     enableRoundAugments: true,
 
     /* PvP 상대 기본 방어막 (공정 대전 기본값 0) */
@@ -68,9 +68,14 @@
     label: 'PvP · 함대 대전',
     useTurnTimer: true,           // PvP는 양쪽 모두 턴 제한시간 사용 (30초 고정)
     showDifficultyControl: false, // PvP는 유저 대전이므로 난이도 선택 UI 숨김
-    useTowerProgression: false,   // PvP는 단판 / 재대전 매치 구조
+    useTowerProgression: false,   // PvP는 라운드/재대전 매치 구조
+    useTurnAugments: false,       // 전투 중 턴 증강 비활성화
 
     get useRoundAugments() {
+      return false;
+    },
+
+    get useNextRoundAugments() {
       return pvpSession.enableRoundAugments;
     },
 
@@ -169,9 +174,11 @@
       return {
         setupBadge: `PvP #${matchNumber} 배치`,
         battleBadge: `PvP #${matchNumber} 대전 중`,
-        startButton: `PvP 매치 #${matchNumber} 시작`,
+        startButton: `PvP 라운드 #${matchNumber} 시작`,
         restartButton: 'PvP 매치 초기화',
-        playAgainButton: '다음 PvP 재대전',
+        playAgainButton: pvpSession.enableRoundAugments
+          ? '다음 라운드 (증강 선택)'
+          : '다음 PvP 라운드',
         floorStat: `M#${matchNumber}`,
         enemyBoardTagSuffix: 'OPPONENT',
         setupFirstNote:

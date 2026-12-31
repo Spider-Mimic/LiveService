@@ -18,8 +18,8 @@
     label: 'PvE · 전구 원정',
     useTurnTimer: false,         // PvE에서는 턴 타이머 완전 제거
     showDifficultyControl: true, // PvE에서만 사격통제 AI 난이도 선택 표시
-    useTowerProgression: true,   // 전구 등반 & 영구 핵심 증강 누적 사용
-    useRoundAugments: true,      // 5교전마다 라운드 증강 사용
+    useTowerProgression: true,   // 전구 등반 & 다음 라운드 증강 선택 사용
+    useRoundAugments: false,     // 전투 중 턴 증강 비활성화 (전구 클리어 후 다음 라운드 증강으로 통합)
 
     getDefaultPlayerName() {
       return '아군 함대';

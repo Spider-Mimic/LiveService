@@ -360,6 +360,23 @@
     }
   }
 
+  function restoreLockedStructures(board) {
+    for (const st of state.match.lockedStructures) {
+      const placed =
+        st.row !== null && st.col !== null
+          ? placeUnitOnBoard(board, st, st.row, st.col, st.orientation)
+          : null;
+      if (!placed) {
+        const fallback = placeUnitRandomly(board, st);
+        if (fallback) {
+          st.row = fallback.row;
+          st.col = fallback.col;
+          st.orientation = fallback.orientation;
+        }
+      }
+    }
+  }
+
   function restoreSavedShipLayout(board, layout) {
     if (!Array.isArray(layout) || layout.length === 0) return false;
     const allDefs = getAllPlayerMovableShipDefs();
@@ -799,7 +816,7 @@
       'system'
     );
 
-    prepareMatchSetup(1);
+    prepareMatchSetup(1, true);
   }
 
   function stop() {
@@ -812,16 +829,26 @@
     if (dom.augmentModal) dom.augmentModal.classList.add('hidden');
   }
 
-  function prepareMatchSetup(matchNumber) {
+  function prepareMatchSetup(matchNumber, resetAll) {
     clearPendingOpponentTimer();
     stopTurnTimer();
 
     state.match.number = matchNumber;
-    state.match.playerBoardSize = CONFIG.boardSize;
-    state.match.enemyBoardSize = CONFIG.boardSize;
-    state.match.activeAugments = [];
-    state.match.bonusShips = [];
-    state.match.lockedStructures = [];
+
+    if (resetAll) {
+      state.match.playerBoardSize = CONFIG.boardSize;
+      state.match.enemyBoardSize = CONFIG.boardSize;
+      state.match.activeAugments = [];
+      state.match.bonusShips = [];
+      state.match.lockedStructures = [];
+      state.skillCharges = createEmptySkillCharges();
+    } else {
+      state.skillCharges.neutron_laser = 0;
+      state.skillCharges.tachyon_lance = 0;
+      if (!AUGMENTS.keepRoundChargesAcrossFloors) {
+        state.skillCharges = createEmptySkillCharges();
+      }
+    }
 
     state.matchInfo = MODE.getMatchInfo(matchNumber);
     state.opponentName = MODE.getOpponentDisplayName(state.matchInfo, state.opponentName);
@@ -856,7 +883,6 @@
     state.gravityNextTurnSeconds = 0;
     state.tachyonLanceUnlocked = false;
     state.ofThrusterUsed = false;
-    state.skillCharges = createEmptySkillCharges();
 
     state.playerBoard = createEmptyBoard(state.match.playerBoardSize);
     state.opponentBoard = createEmptyBoard(state.match.enemyBoardSize);
@@ -884,6 +910,7 @@
       MODE.resolveDifficulty()
     );
 
+    restoreLockedStructures(state.playerBoard);
     restoreSavedShipLayout(state.playerBoard, state.match.savedShipLayout);
     selectNextUnplacedShip();
 
@@ -923,8 +950,8 @@
     AUG_ENGINE.onBattleStart(state.match.activeAugments, createAugmentContext());
     resetTurnTimers();
 
-    const roundNote = MODE.useRoundAugments
-      ? ` · ${AUGMENTS.exchangesPerRound}교전마다 라운드 증강`
+    const roundNote = MODE.useNextRoundAugments
+      ? ' · 라운드 종료 시 다음 라운드 증강 선택'
       : '';
     addLog(
       `${state.matchInfo.title} — [${state.opponentName}]와(과) 대전 개시! (양쪽 턴 ${state.turnTimer.limitSeconds}초 고정${roundNote})`,
@@ -1511,6 +1538,10 @@
     );
 
     if (choices.length === 0) {
+      if (draftType === 'tower') {
+        prepareMatchSetup(MODE.getNextRematchNumber(), false);
+        return;
+      }
       renderAll();
       if (state.phase === 'battle') {
         startTurnTimerFor('player');
@@ -1541,9 +1572,12 @@
   function selectAugmentChoice(augmentDef) {
     if (!state.isActive || !state.pendingDraft || !augmentDef) return;
 
+    const draftType = state.pendingDraft.type;
     state.pendingDraft = null;
-    state.roundAugmentsPicked.push(augmentDef);
-    if (augmentDef.persistent) {
+    if (draftType === 'round') {
+      state.roundAugmentsPicked.push(augmentDef);
+    }
+    if (draftType === 'tower' || augmentDef.persistent) {
       recordActiveAugment(augmentDef);
     }
 
@@ -1551,8 +1585,13 @@
     MODE.onLocalPlayerAction({
       type: 'augment_pick',
       augmentId: augmentDef.id,
-      round: state.roundNumber - 1
+      matchNumber: state.match.number
     });
+
+    if (draftType === 'tower') {
+      prepareMatchSetup(MODE.getNextRematchNumber(), false);
+      return;
+    }
 
     renderAll();
     if (state.phase === 'battle' && state.turn === 'player') {
@@ -2102,23 +2141,12 @@
     }
 
     dom.roundAugmentsTray.innerHTML = '';
-    if (!MODE.useRoundAugments) {
+    if (!MODE.useNextRoundAugments) {
       dom.roundAugmentsTray.innerHTML =
-        '<span class="tray-empty">PvP 라운드 증강이 비활성화되어 있습니다.</span>';
-    } else if (state.roundAugmentsPicked.length === 0) {
-      dom.roundAugmentsTray.innerHTML =
-        `<span class="tray-empty">나와 상대가 ${AUGMENTS.exchangesPerRound}번씩 공격하면 라운드 증강을 얻습니다.</span>`;
+        '<span class="tray-empty">PvP 다음 라운드 증강이 비활성화되어 있습니다.</span>';
     } else {
-      state.roundAugmentsPicked.forEach((aug) => {
-        const chip = document.createElement('span');
-        chip.className = 'aug-chip round-chip';
-        chip.title = aug.description;
-        chip.appendChild(createAssetImage(aug.icon, aug.name, ''));
-        const txt = document.createElement('span');
-        txt.textContent = aug.name;
-        chip.appendChild(txt);
-        dom.roundAugmentsTray.appendChild(chip);
-      });
+      dom.roundAugmentsTray.innerHTML =
+        '<span class="tray-empty">전투 중 턴 증강 비활성 · 라운드 종료 후 다음 라운드 진입 시 21종 중 1개를 선택합니다.</span>';
     }
   }
 
@@ -2131,11 +2159,11 @@
     const { choices } = state.pendingDraft;
     dom.augmentModal.classList.remove('hidden');
 
-    dom.augmentModalBadge.textContent = `PvP 라운드 ${state.roundNumber - 1} 완료 보상`;
-    dom.augmentModalBadge.className = 'modal-badge round-badge';
-    dom.augmentModalTitle.textContent = 'PvP 라운드 증강 선택';
+    dom.augmentModalBadge.textContent = `PvP 라운드 #${state.match.number} 종료 보상`;
+    dom.augmentModalBadge.className = 'modal-badge tower-badge';
+    dom.augmentModalTitle.textContent = '다음 PvP 라운드 증강 선택';
     dom.augmentModalSubtitle.textContent =
-      `양측이 ${AUGMENTS.exchangesPerRound}회씩 교전을 마쳤습니다! 증강 1개를 선택하세요. (선택 중 타이머 일시정지)`;
+      `라운드 #${state.match.number + 1}에 적용할 핵심 증강 1개를 선택하세요. (선택 완료 시 다음 라운드 배치로 이동)`;
 
     dom.augmentCards.innerHTML = '';
 
@@ -2522,12 +2550,16 @@
 
     dom.btnNewRun.addEventListener('click', () => {
       if (!state.isActive) return;
-      prepareMatchSetup(state.match.number);
+      prepareMatchSetup(1, true);
     });
 
     dom.btnPlayAgain.addEventListener('click', () => {
       if (!state.isActive) return;
-      prepareMatchSetup(MODE.getNextRematchNumber());
+      if (MODE.useNextRoundAugments) {
+        openAugmentDraft('tower');
+      } else {
+        prepareMatchSetup(MODE.getNextRematchNumber(), false);
+      }
     });
   }
 

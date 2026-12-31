@@ -470,8 +470,11 @@
       }
     },
 
-    /* [A] 라운드 증강 풀 (5교전마다 3지선다) — 핵심 증강 21종 전체 출현 (최대 중첩 도달 시 자동 제외) */
-    roundAugments: [
+    /* [A] 전투 중 턴 증강 풀 (현재 미사용 — 모든 21종을 다음 라운드 증강으로 전환) */
+    roundAugments: [],
+
+    /* [B] 다음 라운드(전구/매치) 증강 풀 — 핵심 증강 21종 전체 (최대 중첩 도달 시 자동 제외) */
+    towerAugments: [
       CORE_AUGMENTS.quantum_comm,
       CORE_AUGMENTS.cheer,
       CORE_AUGMENTS.cat_ai_virus,
@@ -489,24 +492,6 @@
       CORE_AUGMENTS.hijack_signal,
       CORE_AUGMENTS.bible,
       CORE_AUGMENTS.gravity_manipulator,
-      CORE_AUGMENTS.holy_grail,
-      CORE_AUGMENTS.crown_of_thorns,
-      CORE_AUGMENTS.holy_cross,
-      CORE_AUGMENTS.of_thruster
-    ],
-
-    /* [B] 섹터(탑) 클리어 영구 증강 풀 — 영구/전장/우주선/구조물/아이템 위주 */
-    towerAugments: [
-      CORE_AUGMENTS.quantum_comm,
-      CORE_AUGMENTS.cheer,
-      CORE_AUGMENTS.cat_ai_virus,
-      CORE_AUGMENTS.reinforcement,
-      CORE_AUGMENTS.probe_ship,
-      CORE_AUGMENTS.titan_ship,
-      CORE_AUGMENTS.energy_vector,
-      CORE_AUGMENTS.neutron_accel,
-      CORE_AUGMENTS.tachyon_charger,
-      CORE_AUGMENTS.sar_radar,
       CORE_AUGMENTS.holy_grail,
       CORE_AUGMENTS.crown_of_thorns,
       CORE_AUGMENTS.holy_cross,
