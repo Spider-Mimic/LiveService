@@ -170,6 +170,7 @@
     enemyRadarPings: new Set(),
     enemyEmptyPings: new Set(),
     sarScans: [],
+    gammaScans: [],
     shieldFlashes: [],
 
     timers: {
@@ -180,6 +181,9 @@
     sarCooldownRemaining: 0,
     sarCooldownMax: 10,
     bibleArmed: false,
+    gravityNextTurnSeconds: 0,
+    tachyonLanceUnlocked: false,
+    ofThrusterUsed: false,
 
     skillCharges: {},
     selectedSkillId: null,
@@ -264,7 +268,8 @@
       shortName: unitDef.shortName,
       kind: unitDef.kind || 'ship',
       unitType: unitDef.unitType || 'base_ship',
-      immovable: Boolean(unitDef.immovable || unitDef.kind === 'structure'),
+      immovable: Boolean(unitDef.immovable),
+      setupMovable: Boolean(unitDef.setupMovable),
       width,
       height,
       size: width * height,
@@ -291,7 +296,7 @@
     if (index === -1) return null;
 
     const target = board.ships[index];
-    if (target.immovable || target.kind === 'structure') {
+    if (target.immovable) {
       return null;
     }
 
@@ -329,10 +334,12 @@
     return [...ASSETS.ships, ...state.match.bonusShips];
   }
 
+  function getMovableUnitsOnly(board) {
+    return board.ships.filter((u) => !u.immovable);
+  }
+
   function clearMovableShipsOnly(board) {
-    const movableIds = board.ships
-      .filter((u) => !u.immovable && u.kind !== 'structure')
-      .map((u) => u.id);
+    const movableIds = getMovableUnitsOnly(board).map((u) => u.id);
     movableIds.forEach((id) => removeUnitFromBoard(board, id));
   }
 
@@ -369,6 +376,78 @@
     return placedCount > 0;
   }
 
+  function relocatePlayerShipRandomly(ship, incomingShot) {
+    const board = state.playerBoard;
+    if (!board || !ship || ship.immovable || ship.kind === 'structure') return null;
+
+    const hitPartIndices = new Set();
+    ship.cells.forEach(({ row, col }, idx) => {
+      if (board.shots[row][col] === 'hit') {
+        hitPartIndices.add(idx);
+      }
+    });
+
+    const oldRow = ship.row;
+    const oldCol = ship.col;
+    const oldOri = ship.orientation;
+    ship.cells.forEach(({ row, col }) => {
+      board.grid[row][col] = null;
+    });
+
+    const orientations = ship.width === ship.height ? ['horizontal'] : ['horizontal', 'vertical'];
+    const candidates = [];
+
+    for (const ori of orientations) {
+      const { cols, rows } = getUnitSpan(ship.width, ship.height, ori);
+      for (let r = 0; r <= board.size - rows; r++) {
+        for (let c = 0; c <= board.size - cols; c++) {
+          if (r === oldRow && c === oldCol && ori === oldOri) continue;
+          const coords = getUnitCoords(r, c, ship.width, ship.height, ori);
+          const valid = coords.every(({ row: cr, col: cc }) => {
+            if (incomingShot && cr === incomingShot.row && cc === incomingShot.col) {
+              return false;
+            }
+            return board.grid[cr][cc] === null && board.shots[cr][cc] === null;
+          });
+          if (valid) {
+            candidates.push({ row: r, col: c, orientation: ori, coords });
+          }
+        }
+      }
+    }
+
+    if (candidates.length === 0) {
+      ship.cells.forEach(({ row, col }, idx) => {
+        board.grid[row][col] = { shipId: ship.id, partIndex: idx };
+      });
+      return null;
+    }
+
+    ship.cells.forEach(({ row, col }) => {
+      if (board.shots[row][col] === 'hit') {
+        board.shots[row][col] = null;
+        if (state.localFallbackOpponent) {
+          state.localFallbackOpponent.removeActiveHit(row, col);
+        }
+      }
+    });
+
+    const picked = candidates[Math.floor(Math.random() * candidates.length)];
+    ship.row = picked.row;
+    ship.col = picked.col;
+    ship.orientation = picked.orientation;
+    ship.cells = picked.coords;
+
+    ship.cells.forEach(({ row, col }, idx) => {
+      board.grid[row][col] = { shipId: ship.id, partIndex: idx };
+      if (hitPartIndices.has(idx)) {
+        board.shots[row][col] = 'hit';
+      }
+    });
+
+    return { row: ship.row, col: ship.col };
+  }
+
   function formatCoord(row, col) {
     const label = CONFIG.rowLabels[row] || String(row + 1);
     return `${label}-${col + 1}`;
@@ -394,7 +473,18 @@
 
   function startTurnTimerFor(side) {
     stopTurnTimer();
-    const limit = MODE.getTurnTimeLimitSeconds();
+    let limit = MODE.getTurnTimeLimitSeconds();
+
+    // [중력 조작장치] 예약되어 있으면 상대의 이번 턴 타이머를 10초로 고정!
+    if (side === 'opponent' && state.gravityNextTurnSeconds > 0) {
+      limit = state.gravityNextTurnSeconds;
+      state.gravityNextTurnSeconds = 0;
+      addLog(
+        `[중력 조작장치] 발동! ${state.opponentName}의 이번 턴 제한시간이 ${limit}초로 고정되었습니다!`,
+        'augment'
+      );
+    }
+
     state.turnTimer.limitSeconds = limit;
 
     if (side === 'player') {
@@ -757,11 +847,15 @@
     state.enemyRadarPings = new Set();
     state.enemyEmptyPings = new Set();
     state.sarScans = [];
+    state.gammaScans = [];
     state.shieldFlashes = [];
     state.roundAugmentsPicked = [];
     state.timers = { probe: 0, titan: 0, neutron: 0 };
     state.sarCooldownRemaining = 0;
     state.bibleArmed = false;
+    state.gravityNextTurnSeconds = 0;
+    state.tachyonLanceUnlocked = false;
+    state.ofThrusterUsed = false;
     state.skillCharges = createEmptySkillCharges();
 
     state.playerBoard = createEmptyBoard(state.match.playerBoardSize);
@@ -802,12 +896,12 @@
 
   function startBattle() {
     const requiredShips = getAllPlayerMovableShipDefs();
-    const placedMovableCount = getShipsOnly(state.playerBoard).length;
+    const placedMovableCount = getMovableUnitsOnly(state.playerBoard).length;
     if (placedMovableCount < requiredShips.length) {
       return;
     }
 
-    state.match.savedShipLayout = getShipsOnly(state.playerBoard).map((ship) => ({
+    state.match.savedShipLayout = getMovableUnitsOnly(state.playerBoard).map((ship) => ({
       id: ship.id,
       row: ship.row,
       col: ship.col,
@@ -915,6 +1009,9 @@
         });
       },
 
+      isInBattle() {
+        return state.phase === 'battle';
+      },
       isBibleArmed() {
         return state.bibleArmed;
       },
@@ -925,6 +1022,59 @@
         state.bibleArmed = !state.bibleArmed;
         return state.bibleArmed;
       },
+      isGravityArmed() {
+        return state.gravityNextTurnSeconds > 0;
+      },
+      armGravityTimer(seconds) {
+        state.gravityNextTurnSeconds = seconds || 10;
+      },
+      recordGammaScan(col, count) {
+        state.gammaScans.push({
+          col,
+          count,
+          id: `${Date.now()}-${Math.random()}`
+        });
+      },
+      isTachyonLanceUnlocked() {
+        return state.tachyonLanceUnlocked;
+      },
+      unlockTachyonLance() {
+        state.tachyonLanceUnlocked = true;
+        state.skillCharges.tachyon_lance = (state.skillCharges.tachyon_lance || 0) + 1;
+      },
+      isOfThrusterUsed() {
+        return state.ofThrusterUsed;
+      },
+      markOfThrusterUsed() {
+        state.ofThrusterUsed = true;
+      },
+      triggerPlayerShieldFlash(row, col) {
+        triggerShieldFlash('player', row, col);
+      },
+      getPlayerUnitsByType(unitType) {
+        return state.playerBoard.ships.filter((u) => u.unitType === unitType && !u.sunk);
+      },
+      getEnemyUnitsAtCoords(coords) {
+        const seen = new Set();
+        const units = [];
+        for (const pt of coords) {
+          if (
+            pt.row < 0 ||
+            pt.row >= state.opponentBoard.size ||
+            pt.col < 0 ||
+            pt.col >= state.opponentBoard.size
+          ) {
+            continue;
+          }
+          const occ = state.opponentBoard.grid[pt.row][pt.col];
+          if (!occ || seen.has(occ.shipId)) continue;
+          seen.add(occ.shipId);
+          const unit = state.opponentBoard.ships.find((u) => u.id === occ.shipId);
+          if (unit && !unit.sunk) units.push(unit);
+        }
+        return units;
+      },
+      relocatePlayerShipRandomly,
 
       isEnemyCellUnshot(row, col) {
         return (
@@ -1015,7 +1165,7 @@
             id: createUid(templateId)
           };
 
-          if (tpl.kind === 'structure') {
+          if (tpl.kind === 'structure' && !tpl.setupMovable) {
             const placed = placeUnitRandomly(state.playerBoard, unitDef);
             state.match.lockedStructures.push({
               ...unitDef,
@@ -1078,6 +1228,19 @@
 
     if (isFleetDefeated(state.opponentBoard)) {
       handleMatchVictory();
+      return;
+    }
+
+    if (res.consumesTurn) {
+      state.playerRoundActions += 1;
+      if (state.extraPlayerTurns > 0) {
+        state.extraPlayerTurns -= 1;
+        addLog('추가 공격 기회 발동! 한 번 더 포격할 수 있습니다.', 'augment');
+        renderAll();
+        startTurnTimerFor('player');
+        return;
+      }
+      transitionToOpponentTurn();
       return;
     }
 
@@ -1197,6 +1360,31 @@
     stopTurnTimer();
     if (!state.isActive || state.phase !== 'battle') return;
 
+    const ctx = createAugmentContext();
+
+    // [고양이 AI 바이러스] 10% 확률로 상대 턴 스킵
+    if (!forcedShot && AUG_ENGINE.shouldSkipEnemyTurn(state.match.activeAugments, ctx)) {
+      state.opponentRoundActions += 1;
+      state.battleTurn += 1;
+      AUG_ENGINE.onTurnEnd(state.match.activeAugments, ctx);
+      state.isBusy = false;
+      state.turn = 'player';
+
+      if (MODE.useRoundAugments) {
+        const needed = AUGMENTS.exchangesPerRound || 5;
+        if (state.playerRoundActions >= needed && state.opponentRoundActions >= needed) {
+          state.playerRoundActions = 0;
+          state.opponentRoundActions = 0;
+          state.roundNumber += 1;
+          openAugmentDraft('round');
+          return;
+        }
+      }
+      renderAll();
+      startTurnTimerFor('player');
+      return;
+    }
+
     const remainingPlayerUnitDims = state.playerBoard.ships
       .filter((u) => !u.sunk)
       .map((u) => ({ width: u.width, height: u.height }));
@@ -1213,28 +1401,54 @@
       return;
     }
 
-    const ctx = createAugmentContext();
     const shot = AUG_ENGINE.onEnemyAim(rawShot, ctx);
     const coordText = formatCoord(shot.row, shot.col);
     state.lastOpponentShot = { row: shot.row, col: shot.col };
 
-    const result = applyShot(state.playerBoard, shot.row, shot.col);
-    if (result) {
-      state.localFallbackOpponent.notifyResult(shot.row, shot.col, result);
+    const occupant = state.playerBoard.grid[shot.row][shot.col];
+    const targetUnit = occupant
+      ? state.playerBoard.ships.find((u) => u.id === occupant.shipId)
+      : null;
 
-      if (result.outcome === 'miss') {
-        addLog(`${state.opponentName} → ${coordText} 빗나감`, 'normal');
-      } else if (result.outcome === 'hit') {
-        const label = result.unit.kind === 'structure' ? '구조물' : '우주선';
-        addLog(`${state.opponentName} → ${coordText} 아군 ${result.unit.shortName}(${label}) 피격!`, 'hit');
-        AUG_ENGINE.onPlayerUnitHit(result.unit, result.outcome, ctx);
-      } else if (result.outcome === 'sunk') {
-        const label = result.unit.kind === 'structure' ? '구조물' : '우주선';
-        addLog(
-          `${state.opponentName} → ${coordText} 아군 ${result.unit.shortName}(${label}) 파괴!`,
-          'sunk'
-        );
-        AUG_ENGINE.onPlayerUnitHit(result.unit, result.outcome, ctx);
+    // [십자가 20% 방어 · O-F 순간 추진기 1회 회피]
+    const defense = AUG_ENGINE.onBeforePlayerHit(state.match.activeAugments, shot, targetUnit, ctx);
+
+    if (defense.blocked) {
+      if (defense.markAsMiss) {
+        state.playerBoard.shots[shot.row][shot.col] = 'miss';
+      }
+      state.localFallbackOpponent.notifyResult(shot.row, shot.col, { outcome: 'miss' });
+    } else {
+      const result = applyShot(state.playerBoard, shot.row, shot.col);
+      if (result) {
+        state.localFallbackOpponent.notifyResult(shot.row, shot.col, result);
+
+        if (result.outcome === 'miss') {
+          addLog(`${state.opponentName} → ${coordText} 빗나감`, 'normal');
+        } else if (result.outcome === 'hit') {
+          const label = result.unit.kind === 'structure' ? '구조물' : '우주선';
+          addLog(`${state.opponentName} → ${coordText} 아군 ${result.unit.shortName}(${label}) 피격!`, 'hit');
+          AUG_ENGINE.onPlayerUnitHit(result.unit, result.outcome, state.match.activeAugments, ctx);
+        } else if (result.outcome === 'sunk') {
+          const label = result.unit.kind === 'structure' ? '구조물' : '우주선';
+          addLog(
+            `${state.opponentName} → ${coordText} 아군 ${result.unit.shortName}(${label}) 파괴!`,
+            'sunk'
+          );
+          const hitHook = AUG_ENGINE.onPlayerUnitHit(
+            result.unit,
+            result.outcome,
+            state.match.activeAugments,
+            ctx
+          );
+          if (hitHook && hitHook.sunkEnemyShipsCount > 0) {
+            AUG_ENGINE.onAfterPlayerShot(state.match.activeAugments, hitHook, ctx);
+          }
+          if (isFleetDefeated(state.opponentBoard)) {
+            handleMatchVictory();
+            return;
+          }
+        }
       }
     }
 
@@ -1412,7 +1626,7 @@
     const existing = state.playerBoard.grid[row][col];
     if (existing) {
       const unit = state.playerBoard.ships.find((u) => u.id === existing.shipId);
-      if (unit && (unit.immovable || unit.kind === 'structure')) {
+      if (unit && unit.immovable) {
         addLog(`[구조물] ${unit.shortName}은(는) 어떤 경우에도 이동할 수 없습니다.`, 'system');
         dom.statusMessage.textContent = `구조물(${unit.shortName})은 어떤 경우에도 이동할 수 없습니다!`;
         return;
@@ -1540,7 +1754,7 @@
     if (state.phase === 'setup') {
       dom.phaseBadge.textContent = labels.setupBadge;
       const allMovable = getAllPlayerMovableShipDefs();
-      const placedCount = getShipsOnly(state.playerBoard).length;
+      const placedCount = getMovableUnitsOnly(state.playerBoard).length;
       const remaining = allMovable.length - placedCount;
       dom.statusMessage.textContent =
         remaining > 0
@@ -1751,6 +1965,29 @@
       pills.push({ text: '성경 활성화됨: 다음 상대 공격 1칸 오차 대기', cls: 'armed' });
     }
 
+    if (state.gravityNextTurnSeconds > 0) {
+      pills.push({ text: `중력 조작장치 대기: 다음 상대 턴 ${state.gravityNextTurnSeconds}초 고정`, cls: 'armed' });
+    }
+
+    const totalTachyon = state.playerBoard.ships.filter((u) => u.unitType === 'tachyon_charger').length;
+    if (totalTachyon > 0) {
+      const aliveTachyon = state.playerBoard.ships.filter((u) => u.unitType === 'tachyon_charger' && !u.sunk).length;
+      const lanceReady = (state.skillCharges.tachyon_lance || 0) > 0;
+      pills.push({
+        text: lanceReady
+          ? '타키온 랜스: 발사 가능! (랜덤 20칸)'
+          : `타키온 충전기 생존: ${aliveTachyon}/${totalTachyon}`,
+        cls: lanceReady ? 'ready' : 'warn'
+      });
+    }
+
+    if (passives.hasOfThruster) {
+      pills.push({
+        text: state.ofThrusterUsed ? 'O-F 순간 추진기: 사용 완료' : 'O-F 순간 추진기: 대기 중 (1회)',
+        cls: state.ofThrusterUsed ? '' : 'ready'
+      });
+    }
+
     if (state.extraPlayerTurns > 0) {
       pills.push({ text: `추가 공격 기회 +${state.extraPlayerTurns}`, cls: 'ready' });
     }
@@ -1802,7 +2039,12 @@
       btn.className = 'skill-btn';
       if (charges === 0) btn.classList.add('empty');
       if (state.selectedSkillId === skillDef.id) btn.classList.add('active');
-      if (skillDef.id === 'bible' && state.bibleArmed) btn.classList.add('armed');
+      if (
+        (skillDef.id === 'bible' && state.bibleArmed) ||
+        (skillDef.id === 'gravity_manipulator' && state.gravityNextTurnSeconds > 0)
+      ) {
+        btn.classList.add('armed');
+      }
       btn.disabled = charges === 0 || state.phase !== 'battle' || state.turn !== 'player';
       btn.title = skillDef.description;
 
@@ -2004,6 +2246,17 @@
         badge.innerHTML = `<span class="sar-scan-label">SAR: ${scan.count}척</span>`;
         layerEl.appendChild(badge);
       });
+
+      state.gammaScans.forEach((scan) => {
+        const badge = document.createElement('div');
+        badge.className = 'sar-scan-badge gamma-scan-badge';
+        badge.style.left = `calc(${scan.col} * var(--cell-size))`;
+        badge.style.top = '0px';
+        badge.style.width = 'var(--cell-size)';
+        badge.style.height = `calc(${board.size} * var(--cell-size))`;
+        badge.innerHTML = `<span class="sar-scan-label">γ:${scan.count}</span>`;
+        layerEl.appendChild(badge);
+      });
     }
 
     for (let r = 0; r < board.size; r++) {
@@ -2106,7 +2359,10 @@
       state.opponentBoard.size,
       { laserAxis: state.laserAxis }
     );
-    const cls = state.selectedSkillId === 'sar_radar' ? 'sonar-preview' : 'skill-preview';
+    const cls =
+      state.selectedSkillId === 'sar_radar' || state.selectedSkillId === 'gamma_radar'
+        ? 'sonar-preview'
+        : 'skill-preview';
 
     targets.forEach(({ row: r, col: c }) => {
       const cell = getCellEl(dom.enemyGrid, state.opponentBoard.size, r, c);

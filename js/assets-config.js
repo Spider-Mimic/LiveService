@@ -199,6 +199,33 @@ window.ASSETS_CONFIG = {
       size: 12,
       image: 'assets/ship_carrier.png',
       verticalImage: null
+    },
+    tachyon_charger_2x2: {
+      templateId: 'tachyon_charger_2x2',
+      name: '타키온 충전기 (2×2)',
+      shortName: '타키온 충전기',
+      kind: 'structure',
+      unitType: 'tachyon_charger',
+      immovable: true,
+      width: 2,
+      height: 2,
+      size: 4,
+      image: 'assets/aug_shield.png',
+      verticalImage: null
+    },
+    holy_grail_2x2: {
+      templateId: 'holy_grail_2x2',
+      name: '성배 (2×2)',
+      shortName: '성배',
+      kind: 'structure',
+      unitType: 'holy_grail',
+      immovable: false,
+      setupMovable: true,
+      width: 2,
+      height: 2,
+      size: 4,
+      image: 'assets/aug_utility.png',
+      verticalImage: null
     }
   }
 };

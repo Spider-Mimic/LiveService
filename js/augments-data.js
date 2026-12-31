@@ -1,13 +1,13 @@
 /* ==========================================================================
-   SPACE BATTLE TOWER - 핵심 증강(12종) & 액티브 스킬/아이템 카탈로그
+   SPACE BATTLE TOWER - 핵심 증강(21종) & 액티브 스킬/아이템 카탈로그
    --------------------------------------------------------------------------
    카테고리:
-   - 전장       : 양자광통신, 환호
+   - 전장       : 양자광통신, 환호, 고양이 AI 바이러스
    - 추가 우주선 : 추가 증원, 탐사선 건조, 타이탄 건조
-   - 추가 구조물 : 에너지 벡터 해석기, 중성자 선형 가속기 (이동 불가 / 구조물만 남으면 패배)
-   - 정보       : SAR 레이더
+   - 추가 구조물 : 에너지 벡터 해석기, 중성자 선형 가속기, 타키온 충전기 (이동 불가 / 구조물만 남으면 패배)
+   - 정보       : SAR 레이더, 감마선 레이더, 광스펙트럼 분석기
    - 공격       : 소모형 방열판, 군집 미사일, 하이재킹 신호
-   - 아이템     : 성경
+   - 아이템     : 성경, 중력 조작장치, 성배, 가시관, 십자가, O-F 순간 추진기
    ========================================================================== */
 
 (function (global) {
@@ -46,6 +46,22 @@
       effect: {
         type: 'passive_extra_turn_on_sunk',
         amount: 1
+      }
+    },
+
+    cat_ai_virus: {
+      id: 'aug_cat_ai_virus',
+      enabled: true,
+      category: '전장',
+      rarity: 'rare',
+      maxStacks: 1,
+      persistent: true,
+      name: '고양이 AI 바이러스',
+      icon: ICONS.battlefield,
+      description: '적의 턴을 10% 확률로 스킵합니다.',
+      effect: {
+        type: 'passive_enemy_turn_skip',
+        chance: 0.10
       }
     },
 
@@ -139,6 +155,23 @@
       }
     },
 
+    tachyon_charger: {
+      id: 'aug_tachyon_charger',
+      enabled: true,
+      category: '추가 구조물',
+      rarity: 'epic',
+      maxStacks: 1,
+      persistent: true,
+      name: '타키온 충전기',
+      icon: ICONS.structure,
+      description: '이동 불가 2×2 타키온 충전기 구조물을 3개 받습니다. 모든 타키온 충전기가 파괴되면 적의 랜덤한 20칸을 공격하는 [타키온 랜스]를 발사할 수 있습니다.',
+      effect: {
+        type: 'grant_unit',
+        templateId: 'tachyon_charger_2x2',
+        count: 3
+      }
+    },
+
     /* ==================== 정보 ==================== */
     sar_radar: {
       id: 'aug_sar_radar',
@@ -153,6 +186,36 @@
       effect: {
         type: 'unlock_sar_radar',
         cooldownTurns: 10
+      }
+    },
+
+    gamma_radar: {
+      id: 'aug_gamma_radar',
+      enabled: true,
+      category: '정보',
+      rarity: 'common',
+      name: '감마선 레이더',
+      icon: ICONS.intel,
+      description: '턴 소모 없음 · 일회용. 원하는 수직 방향(세로 한 줄)에 레이더를 사용해 내부에 우주선이 몇 척 있는지 알려줍니다.',
+      effect: {
+        type: 'skill_charge',
+        skillId: 'gamma_radar',
+        charges: 1
+      }
+    },
+
+    optical_spectrum: {
+      id: 'aug_optical_spectrum',
+      enabled: true,
+      category: '정보',
+      rarity: 'common',
+      name: '광스펙트럼 분석기',
+      icon: ICONS.intel,
+      description: '턴 소모 없음 · 일회용. 적의 랜덤한 3개의 타일을 공개합니다.',
+      effect: {
+        type: 'skill_charge',
+        skillId: 'optical_spectrum',
+        charges: 1
       }
     },
 
@@ -215,6 +278,86 @@
         type: 'skill_charge',
         skillId: 'bible',
         charges: 8
+      }
+    },
+
+    gravity_manipulator: {
+      id: 'aug_gravity_manipulator',
+      enabled: true,
+      category: '아이템',
+      rarity: 'rare',
+      name: '중력 조작장치',
+      icon: ICONS.item,
+      description: '총 5번 사용 가능. 사용한 후 다음 턴의 적의 남은 타이머를 10초로 고정합니다.',
+      effect: {
+        type: 'skill_charge',
+        skillId: 'gravity_manipulator',
+        charges: 5
+      }
+    },
+
+    holy_grail: {
+      id: 'aug_holy_grail',
+      enabled: true,
+      category: '아이템',
+      rarity: 'epic',
+      maxStacks: 1,
+      persistent: true,
+      name: '성배',
+      icon: ICONS.item,
+      description: '게임 시작 전 2×2 크기의 성배를 배치할 수 있습니다. 게임 시작 후 성배 반대편 칸에 적의 구조물이나 배가 있었다면 자신의 랜덤한 칸에 가져옵니다.',
+      effect: {
+        type: 'grant_unit',
+        templateId: 'holy_grail_2x2',
+        count: 1
+      }
+    },
+
+    crown_of_thorns: {
+      id: 'aug_crown_of_thorns',
+      enabled: true,
+      category: '아이템',
+      rarity: 'rare',
+      maxStacks: 2,
+      persistent: true,
+      name: '가시관',
+      icon: ICONS.item,
+      description: '아군 우주선이 한 척 파괴될 때마다 적의 랜덤한 타일을 2개 공격합니다.',
+      effect: {
+        type: 'passive_thorns_on_ship_sunk',
+        shots: 2
+      }
+    },
+
+    holy_cross: {
+      id: 'aug_holy_cross',
+      enabled: true,
+      category: '아이템',
+      rarity: 'epic',
+      maxStacks: 2,
+      persistent: true,
+      name: '십자가',
+      icon: ICONS.item,
+      description: '적이 공격을 성공했을 때 20% 확률로 그 공격을 막아줍니다.',
+      effect: {
+        type: 'passive_block_hit',
+        chance: 0.20
+      }
+    },
+
+    of_thruster: {
+      id: 'aug_of_thruster',
+      enabled: true,
+      category: '아이템',
+      rarity: 'epic',
+      maxStacks: 1,
+      persistent: true,
+      name: 'O-F 순간 추진기',
+      icon: ICONS.item,
+      description: '게임 동안 단 한 번, 적이 내 우주선을 맞췄을 때 우주선이 랜덤한 타일로 이동하여 회피합니다.',
+      effect: {
+        type: 'passive_of_thruster',
+        uses: 1
       }
     }
   };
@@ -288,35 +431,86 @@
         consumesTurn: false,
         instantActivate: true,
         description: '즉시 활성화(턴 소모 없음). 적의 다음 공격이 선택한 칸에서 1칸 오차를 일으킵니다.'
+      },
+      gravity_manipulator: {
+        id: 'gravity_manipulator',
+        name: '중력 조작장치 (적 턴 10초 고정)',
+        shortName: '중력 조작',
+        icon: ICONS.item,
+        consumesTurn: false,
+        instantActivate: true,
+        description: '턴 소모 없음 · 총 5회. 다음 턴의 적 제한시간 타이머를 10초로 고정합니다.'
+      },
+      gamma_radar: {
+        id: 'gamma_radar',
+        name: '감마선 레이더 (수직 1줄 척수 탐지)',
+        shortName: '감마선 레이더',
+        icon: ICONS.intel,
+        consumesTurn: false,
+        instantActivate: false,
+        description: '턴 소모 없음 · 일회용. 원하는 수직(세로) 한 줄에 존재하는 생존 적 우주선 척수를 알려줍니다.'
+      },
+      optical_spectrum: {
+        id: 'optical_spectrum',
+        name: '광스펙트럼 분석기 (랜덤 3칸 공개)',
+        shortName: '광스펙트럼',
+        icon: ICONS.intel,
+        consumesTurn: false,
+        instantActivate: true,
+        description: '턴 소모 없음 · 일회용. 적의 랜덤한 3개 타일을 즉시 공개합니다.'
+      },
+      tachyon_lance: {
+        id: 'tachyon_lance',
+        name: '타키온 랜스 (랜덤 20칸 타격)',
+        shortName: '타키온 랜스',
+        icon: ICONS.attack,
+        consumesTurn: true,
+        instantActivate: true,
+        description: '모든 타키온 충전기 파괴 시 개방! 적의 랜덤한 20칸을 일제 타격합니다.'
       }
     },
 
-    /* [A] 라운드 증강 풀 (5교전마다 3지선다) — 핵심 증강 12종 전체 출현 (최대 중첩 도달 시 자동 제외) */
+    /* [A] 라운드 증강 풀 (5교전마다 3지선다) — 핵심 증강 21종 전체 출현 (최대 중첩 도달 시 자동 제외) */
     roundAugments: [
       CORE_AUGMENTS.quantum_comm,
       CORE_AUGMENTS.cheer,
+      CORE_AUGMENTS.cat_ai_virus,
       CORE_AUGMENTS.reinforcement,
       CORE_AUGMENTS.probe_ship,
       CORE_AUGMENTS.titan_ship,
       CORE_AUGMENTS.energy_vector,
       CORE_AUGMENTS.neutron_accel,
+      CORE_AUGMENTS.tachyon_charger,
       CORE_AUGMENTS.sar_radar,
+      CORE_AUGMENTS.gamma_radar,
+      CORE_AUGMENTS.optical_spectrum,
       CORE_AUGMENTS.heatsink,
       CORE_AUGMENTS.cluster_missile,
       CORE_AUGMENTS.hijack_signal,
-      CORE_AUGMENTS.bible
+      CORE_AUGMENTS.bible,
+      CORE_AUGMENTS.gravity_manipulator,
+      CORE_AUGMENTS.holy_grail,
+      CORE_AUGMENTS.crown_of_thorns,
+      CORE_AUGMENTS.holy_cross,
+      CORE_AUGMENTS.of_thruster
     ],
 
-    /* [B] 섹터(탑) 클리어 영구 증강 풀 — 전장/대형 우주선/구조물/정보 위주 */
+    /* [B] 섹터(탑) 클리어 영구 증강 풀 — 영구/전장/우주선/구조물/아이템 위주 */
     towerAugments: [
       CORE_AUGMENTS.quantum_comm,
       CORE_AUGMENTS.cheer,
+      CORE_AUGMENTS.cat_ai_virus,
       CORE_AUGMENTS.reinforcement,
       CORE_AUGMENTS.probe_ship,
       CORE_AUGMENTS.titan_ship,
       CORE_AUGMENTS.energy_vector,
       CORE_AUGMENTS.neutron_accel,
-      CORE_AUGMENTS.sar_radar
+      CORE_AUGMENTS.tachyon_charger,
+      CORE_AUGMENTS.sar_radar,
+      CORE_AUGMENTS.holy_grail,
+      CORE_AUGMENTS.crown_of_thorns,
+      CORE_AUGMENTS.holy_cross,
+      CORE_AUGMENTS.of_thruster
     ]
   };
 })(window);

@@ -68,7 +68,13 @@
       sarCooldownTurns: 10,
       probeIntervalTurns: 5,
       titanIntervalTurns: 3,
-      neutronChargeTurns: 3
+      neutronChargeTurns: 3,
+      enemyTurnSkipChance: 0,
+      thornsShotsOnSunk: 0,
+      crossBlockChance: 0,
+      hasOfThruster: false,
+      hasHolyGrail: false,
+      hasTachyonCharger: false
     };
 
     if (!Array.isArray(ownedTowerAugments)) {
@@ -93,6 +99,24 @@
           summary.hasSarRadar = true;
           summary.sarCooldownTurns = eff.cooldownTurns || 10;
           break;
+        case 'passive_enemy_turn_skip':
+          summary.enemyTurnSkipChance = Math.min(
+            0.5,
+            summary.enemyTurnSkipChance + (eff.chance || 0.10) * stacks
+          );
+          break;
+        case 'passive_thorns_on_ship_sunk':
+          summary.thornsShotsOnSunk += (eff.shots || 2) * stacks;
+          break;
+        case 'passive_block_hit':
+          summary.crossBlockChance = Math.min(
+            0.6,
+            summary.crossBlockChance + (eff.chance || 0.20) * stacks
+          );
+          break;
+        case 'passive_of_thruster':
+          summary.hasOfThruster = true;
+          break;
         case 'grant_unit':
           if (eff.templateId === 'probe_3x3' && eff.intervalTurns) {
             summary.probeIntervalTurns = eff.intervalTurns;
@@ -100,6 +124,10 @@
             summary.titanIntervalTurns = eff.intervalTurns;
           } else if (eff.templateId === 'neutron_accel_6x2' && eff.chargeTurns) {
             summary.neutronChargeTurns = eff.chargeTurns;
+          } else if (eff.templateId === 'holy_grail_2x2') {
+            summary.hasHolyGrail = true;
+          } else if (eff.templateId === 'tachyon_charger_2x2') {
+            summary.hasTachyonCharger = true;
           }
           break;
         default:
@@ -348,6 +376,128 @@
         }
         return { executed: true, consumesTurn: false, sunkEnemyShipsCount: 0 };
       }
+    },
+
+    /* 7) 중력 조작장치: 총 5회 · 다음 적 턴 제한시간 10초 고정 */
+    gravity_manipulator: {
+      getTargetCells(row, col) {
+        return [{ row, col }];
+      },
+      executeInstant(ctx) {
+        if (ctx.getSkillCharges('gravity_manipulator') <= 0) {
+          return { executed: false, consumesTurn: false, sunkEnemyShipsCount: 0 };
+        }
+        if (ctx.isGravityArmed()) {
+          ctx.addLog('[중력 조작장치] 이미 다음 적 턴 제한시간 10초 고정이 예약되어 있습니다.', 'system');
+          return { executed: false, consumesTurn: false, sunkEnemyShipsCount: 0 };
+        }
+        ctx.consumeSkillCharge('gravity_manipulator');
+        ctx.armGravityTimer(10);
+        const left = ctx.getSkillCharges('gravity_manipulator');
+        ctx.addLog(
+          `[중력 조작장치] 중력 왜곡 개시! 다음 턴 적의 남은 제한시간이 10초로 고정됩니다. (남은 사용: ${left}회)`,
+          'augment'
+        );
+        return { executed: true, consumesTurn: false, sunkEnemyShipsCount: 0 };
+      }
+    },
+
+    /* 8) 감마선 레이더: 턴 소모 없음 · 일회용 · 수직 한 줄 내 생존 우주선 척수 탐지 */
+    gamma_radar: {
+      getTargetCells(row, col, boardSize) {
+        const cells = [];
+        for (let r = 0; r < boardSize; r++) {
+          cells.push({ row: r, col });
+        }
+        return cells;
+      },
+      execute(row, col, ctx) {
+        const colCells = getSkillTargetCells('gamma_radar', row, col, ctx.enemyBoardSize);
+        const shipCount = ctx.countAliveEnemyShipsInArea(colCells);
+
+        ctx.consumeSkillCharge('gamma_radar');
+        ctx.clearSelectedSkill();
+        ctx.recordGammaScan(col, shipCount);
+
+        ctx.addLog(
+          `[감마선 레이더] ${col + 1}열 수직 방향 스캔 완료 → 내부 생존 우주선 ${shipCount}척 감지! (턴 유지)`,
+          'augment'
+        );
+
+        return {
+          executed: true,
+          consumesTurn: false,
+          sunkEnemyShipsCount: 0
+        };
+      }
+    },
+
+    /* 9) 광스펙트럼 분석기: 턴 소모 없음 · 일회용 · 적 랜덤 3칸 공개 */
+    optical_spectrum: {
+      getTargetCells(row, col) {
+        return [{ row, col }];
+      },
+      executeInstant(ctx) {
+        if (ctx.getSkillCharges('optical_spectrum') <= 0) {
+          return { executed: false, consumesTurn: false, sunkEnemyShipsCount: 0 };
+        }
+        const revealedList = [];
+        for (let i = 0; i < 3; i++) {
+          const tile = ctx.revealRandomEnemyTile();
+          if (tile) revealedList.push(tile);
+        }
+        if (revealedList.length === 0) {
+          ctx.addLog('[광스펙트럼 분석기] 공개할 수 있는 미확인 적 타일이 없습니다.', 'system');
+          return { executed: false, consumesTurn: false, sunkEnemyShipsCount: 0 };
+        }
+
+        ctx.consumeSkillCharge('optical_spectrum');
+        const detailText = revealedList
+          .map((t) => `${ctx.formatCoord(t.row, t.col)}(${t.hasUnit ? '기체!' : '빈 공간'})`)
+          .join(', ');
+        ctx.addLog(
+          `[광스펙트럼 분석기] 일회용 분광 스캔 완료 → 적 랜덤 ${revealedList.length}칸 공개: ${detailText} (턴 유지)`,
+          'augment'
+        );
+
+        return { executed: true, consumesTurn: false, sunkEnemyShipsCount: 0 };
+      }
+    },
+
+    /* 10) 타키온 랜스: 모든 타키온 충전기 파괴 시 개방 · 적 랜덤 20칸 일제 공격 */
+    tachyon_lance: {
+      getTargetCells(row, col) {
+        return [{ row, col }];
+      },
+      executeInstant(ctx) {
+        if (ctx.getSkillCharges('tachyon_lance') <= 0) {
+          return { executed: false, consumesTurn: false, sunkEnemyShipsCount: 0 };
+        }
+        const targets = ctx.pickRandomUnshotEnemyCells(20);
+        if (targets.length === 0) {
+          return { executed: false, consumesTurn: false, sunkEnemyShipsCount: 0 };
+        }
+
+        ctx.consumeSkillCharge('tachyon_lance');
+        ctx.addLog(
+          `[타키온 랜스] 초광속 타키온 광선 발사! 적의 랜덤한 ${targets.length}칸을 일제 타격합니다!`,
+          'sunk'
+        );
+
+        let sunkEnemyShipsCount = 0;
+        for (const pt of targets) {
+          const res = ctx.firePlayerShot(pt.row, pt.col);
+          if (res && res.outcome === 'sunk' && res.unit && res.unit.kind !== 'structure') {
+            sunkEnemyShipsCount += 1;
+          }
+        }
+
+        return {
+          executed: true,
+          consumesTurn: true,
+          sunkEnemyShipsCount
+        };
+      }
     }
   };
 
@@ -408,6 +558,16 @@
     grant_unit(augmentDef, eff, ctx) {
       const count = eff.count || 1;
       const deployedCount = ctx.grantBonusUnits(eff.templateId, count);
+      if (eff.templateId === 'holy_grail_2x2') {
+        ctx.addLog(
+          `[아이템: 성배] 2×2 성배 획득! 게임 시작 전 원하는 위치에 배치하면 반대편 적 기체를 가져옵니다.`,
+          'sunk'
+        );
+        if (ctx.isInBattle()) {
+          triggerHolyGrailSteal(ctx);
+        }
+        return;
+      }
       ctx.addLog(
         `[${augmentDef.category}] ${augmentDef.name} 획득! (${deployedCount}/${count}기 배치 완료)`,
         'sunk'
@@ -423,13 +583,45 @@
       );
     },
 
-    /* 공격 / 아이템: 액티브 스킬 잔탄 충전 (방열판·군집 미사일·하이재킹·성경) */
+    /* 공격 / 아이템: 액티브 스킬 잔탄 충전 */
     skill_charge(augmentDef, eff, ctx) {
       const charges = eff.charges || 1;
       ctx.addSkillCharge(eff.skillId, charges);
       ctx.addLog(
         `[${augmentDef.category}] ${augmentDef.name} 획득! 하단 스킬/아이템 바에 ${charges}회 충전되었습니다.`,
         'augment'
+      );
+    },
+
+    /* 전장: 고양이 AI 바이러스 (적 턴 10% 스킵) */
+    passive_enemy_turn_skip(augmentDef, eff, ctx) {
+      ctx.addLog(
+        `[전장 증강] ${augmentDef.name} 감염 완료! 매 적 턴마다 ${Math.round((eff.chance || 0.10) * 100)}% 확률로 적 턴을 스킵합니다.`,
+        'sunk'
+      );
+    },
+
+    /* 아이템: 가시관 (아군 함선 파괴 시 적 랜덤 2칸 반격) */
+    passive_thorns_on_ship_sunk(augmentDef, eff, ctx) {
+      ctx.addLog(
+        `[아이템: ${augmentDef.name}] 장착! 아군 우주선이 파괴될 때마다 적 랜덤 타일 ${eff.shots || 2}곳을 자동 반격합니다.`,
+        'sunk'
+      );
+    },
+
+    /* 아이템: 십자가 (적 명중 20% 확률 방어) */
+    passive_block_hit(augmentDef, eff, ctx) {
+      ctx.addLog(
+        `[아이템: ${augmentDef.name}] 장착! 적이 공격을 성공했을 때 ${Math.round((eff.chance || 0.20) * 100)}% 확률로 공격을 막아줍니다.`,
+        'sunk'
+      );
+    },
+
+    /* 아이템: O-F 순간 추진기 (게임당 1회 우주선 피격 시 랜덤 이동 회피) */
+    passive_of_thruster(augmentDef, eff, ctx) {
+      ctx.addLog(
+        `[아이템: ${augmentDef.name}] 장착! 게임 중 단 한 번, 아군 우주선 피격 시 랜덤 타일로 순간 이동해 회피합니다.`,
+        'sunk'
       );
     }
   };
@@ -456,12 +648,113 @@
                             중성자 가속기 3턴 · SAR 10턴 쿨타임) 갱신
      ======================================================================== */
 
+  /* [아이템: 성배] 배치된 2×2 성배의 반대편 적 칸에 있던 적 우주선/구조물을 아군 랜덤 칸으로 소환 */
+  function triggerHolyGrailSteal(ctx) {
+    const grails = ctx.getPlayerUnitsByType('holy_grail');
+    if (!grails || grails.length === 0) return;
+
+    for (const grail of grails) {
+      const enemyUnits = ctx.getEnemyUnitsAtCoords(grail.cells);
+      const coordLabel = ctx.formatCoord(grail.row, grail.col);
+
+      if (!enemyUnits || enemyUnits.length === 0) {
+        ctx.addLog(
+          `[아이템: 성배] ${coordLabel} (2×2) 반대편 적 보드 칸에 적 기체가 없었습니다.`,
+          'system'
+        );
+        continue;
+      }
+
+      for (const enemyUnit of enemyUnits) {
+        const placed = ctx.deployHijackedUnitToPlayer(enemyUnit);
+        if (placed) {
+          const kindLabel = placed.kind === 'structure' ? '구조물' : '우주선';
+          ctx.addLog(
+            `[아이템: 성배] ${coordLabel} 반대편에서 적 ${enemyUnit.shortName}(${enemyUnit.width}×${enemyUnit.height}) 포착! 아군 ${ctx.formatCoord(placed.row, placed.col)}에 ${kindLabel}(으)로 가져왔습니다!`,
+            'sunk'
+          );
+        } else {
+          ctx.addLog(
+            `[아이템: 성배] 반대편에서 적 ${enemyUnit.shortName}을(를) 포착했으나 아군 보드 공간이 부족해 가져오지 못했습니다.`,
+            'system'
+          );
+        }
+      }
+    }
+  }
+
   function onBattleStart(ownedTowerAugments, ctx) {
     const passives = computePassiveSummary(ownedTowerAugments);
 
     if (passives.hasSarRadar) {
       ctx.unlockSarRadar(passives.sarCooldownTurns);
     }
+
+    // [아이템: 성배] 게임 시작 직후 배치된 성배 반대편 적 칸 확인
+    triggerHolyGrailSteal(ctx);
+  }
+
+  /* [전장: 고양이 AI 바이러스] 적 턴 시작 시 10% 확률로 적 턴 스킵 */
+  function shouldSkipEnemyTurn(ownedTowerAugments, ctx) {
+    const passives = computePassiveSummary(ownedTowerAugments);
+    if (passives.enemyTurnSkipChance <= 0) return false;
+
+    if (Math.random() < passives.enemyTurnSkipChance) {
+      ctx.addLog(
+        `[고양이 AI 바이러스] 야옹! 바이러스가 적 시스템을 교란해 적의 이번 턴을 스킵했습니다! (${Math.round(passives.enemyTurnSkipChance * 100)}% 확률)`,
+        'augment'
+      );
+      return true;
+    }
+    return false;
+  }
+
+  /* [아이템: 십자가 · O-F 순간 추진기] 적 공격이 아군 유닛에 명중하기 직전 방어/회피 판정 */
+  function onBeforePlayerHit(ownedTowerAugments, shot, targetUnit, ctx) {
+    if (!targetUnit) {
+      return { blocked: false, reason: null, markAsMiss: false };
+    }
+
+    const passives = computePassiveSummary(ownedTowerAugments);
+    const coordText = ctx.formatCoord(shot.row, shot.col);
+
+    // 1) [십자가] 20% 확률로 적의 명중 공격을 막음 (우선 판정해 1회성 추진기 보존)
+    if (passives.crossBlockChance > 0 && Math.random() < passives.crossBlockChance) {
+      ctx.triggerPlayerShieldFlash(shot.row, shot.col);
+      ctx.addLog(
+        `[아이템: 십자가] 신성한 가호 발동! ${coordText} 아군 ${targetUnit.shortName} 피격을 막아냈습니다! (${Math.round(passives.crossBlockChance * 100)}% 확률)`,
+        'augment'
+      );
+      return { blocked: true, reason: 'cross', markAsMiss: false };
+    }
+
+    // 2) [O-F 순간 추진기] 게임당 단 1회, 아군 우주선 피격 시 랜덤 타일로 이동하여 회피
+    if (
+      passives.hasOfThruster &&
+      !ctx.isOfThrusterUsed() &&
+      targetUnit.kind !== 'structure' &&
+      !targetUnit.immovable
+    ) {
+      ctx.markOfThrusterUsed();
+      const moved = ctx.relocatePlayerShipRandomly(targetUnit, shot);
+      ctx.triggerPlayerShieldFlash(shot.row, shot.col);
+
+      if (moved) {
+        ctx.addLog(
+          `[O-F 순간 추진기] 긴급 워프 회피 발동! ${targetUnit.shortName}이(가) ${coordText} 피격을 회피해 ${ctx.formatCoord(moved.row, moved.col)}로 순간 이동했습니다! (1회 소모)`,
+          'sunk'
+        );
+        return { blocked: true, reason: 'of_thruster', markAsMiss: true };
+      }
+
+      ctx.addLog(
+        `[O-F 순간 추진기] 긴급 회피 발동! 이동 공간이 부족해 제자리 회피로 ${coordText} 공격을 무효화했습니다! (1회 소모)`,
+        'sunk'
+      );
+      return { blocked: true, reason: 'of_thruster', markAsMiss: false };
+    }
+
+    return { blocked: false, reason: null, markAsMiss: false };
   }
 
   function onAfterPlayerShot(ownedTowerAugments, shotResult, ctx) {
@@ -523,8 +816,11 @@
   }
 
   /* 아군 유닛(구조물/우주선)이 적 공격에 피격되었을 때 */
-  function onPlayerUnitHit(hitUnit, outcome, ctx) {
-    if (!hitUnit) return;
+  function onPlayerUnitHit(hitUnit, outcome, ownedTowerAugments, ctx) {
+    let sunkEnemyShipsCount = 0;
+    if (!hitUnit) return { sunkEnemyShipsCount };
+
+    const passives = computePassiveSummary(ownedTowerAugments);
 
     // [에너지 벡터 해석기] 피격 시 적의 랜덤한 타일 1개를 공개
     if (hitUnit.unitType === 'energy_vector') {
@@ -546,6 +842,42 @@
         'hit'
       );
     }
+
+    // [타키온 충전기] 모든 타키온 충전기가 파괴되면 타키온 랜스 발사 가능!
+    if (hitUnit.unitType === 'tachyon_charger' && outcome === 'sunk') {
+      if (!ctx.hasAlivePlayerUnitType('tachyon_charger') && !ctx.isTachyonLanceUnlocked()) {
+        ctx.unlockTachyonLance();
+        ctx.addLog(
+          '[타키온 충전기] 모든 타키온 충전기가 파괴되었습니다! 임계 에너지 개방 → 하단 스킬 바에서 [타키온 랜스](적 랜덤 20칸 타격) 발사 가능!',
+          'sunk'
+        );
+      }
+    }
+
+    // [아이템: 가시관] 아군 우주선이 한 척 파괴될 때마다 적의 랜덤한 타일 2개 공격
+    if (
+      outcome === 'sunk' &&
+      hitUnit.kind !== 'structure' &&
+      passives.thornsShotsOnSunk > 0 &&
+      !ctx.isEnemyFleetDefeated()
+    ) {
+      const targets = ctx.pickRandomUnshotEnemyCells(passives.thornsShotsOnSunk);
+      if (targets.length > 0) {
+        const coords = targets.map((pt) => ctx.formatCoord(pt.row, pt.col)).join(', ');
+        ctx.addLog(
+          `[아이템: 가시관] 아군 ${hitUnit.shortName} 격침 반격! 적 랜덤 ${targets.length}칸(${coords})에 보복 포격!`,
+          'augment'
+        );
+        for (const pt of targets) {
+          const res = ctx.firePlayerShot(pt.row, pt.col);
+          if (res && res.outcome === 'sunk' && res.unit && res.unit.kind !== 'structure') {
+            sunkEnemyShipsCount += 1;
+          }
+        }
+      }
+    }
+
+    return { sunkEnemyShipsCount };
   }
 
   /* 매 턴(나 1회 + 적 1회) 종료 시 생존 유닛/쿨타임 타이머 처리 */
@@ -621,6 +953,8 @@
     executeInstantSkill,
     applyAugmentEffect,
     onBattleStart,
+    shouldSkipEnemyTurn,
+    onBeforePlayerHit,
     onAfterPlayerShot,
     onEnemyAim,
     onPlayerUnitHit,
