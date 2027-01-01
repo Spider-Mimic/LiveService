@@ -176,7 +176,9 @@
     timers: {
       probe: 0,
       titan: 0,
-      neutron: 0
+      neutron: 0,
+      sun: 0,
+      moon: 0
     },
     sarCooldownRemaining: 0,
     sarCooldownMax: 10,
@@ -465,6 +467,133 @@
     return { row: ship.row, col: ship.col };
   }
 
+  /* [초공간 도약] 생존 중인 모든 이동 가능 우주선을 랜덤한 위치로 일제 순간이동 */
+  function hyperspaceJumpAllPlayerShips() {
+    const board = state.playerBoard;
+    if (!board) return 0;
+
+    const aliveShips = board.ships.filter(
+      (u) => u.kind !== 'structure' && !u.immovable && !u.sunk
+    );
+    if (aliveShips.length === 0) return 0;
+
+    const backups = new Map();
+    aliveShips.forEach((ship) => {
+      backups.set(ship.id, {
+        row: ship.row,
+        col: ship.col,
+        orientation: ship.orientation,
+        cells: ship.cells.slice()
+      });
+      ship.cells.forEach(({ row, col }) => {
+        board.grid[row][col] = null;
+        if (board.shots[row][col] === 'hit') {
+          board.shots[row][col] = null;
+          if (state.localFallbackOpponent) {
+            state.localFallbackOpponent.removeActiveHit(row, col);
+          }
+        }
+      });
+    });
+
+    const sorted = aliveShips.slice().sort((a, b) => b.size - a.size);
+    let movedCount = 0;
+
+    for (const ship of sorted) {
+      const orientations = ship.width === ship.height ? ['horizontal'] : ['horizontal', 'vertical'];
+      const cleanCandidates = [];
+      const fallbackCandidates = [];
+
+      for (const ori of orientations) {
+        const { cols, rows } = getUnitSpan(ship.width, ship.height, ori);
+        for (let r = 0; r <= board.size - rows; r++) {
+          for (let c = 0; c <= board.size - cols; c++) {
+            const coords = getUnitCoords(r, c, ship.width, ship.height, ori);
+            const noUnitOverlap = coords.every(({ row: cr, col: cc }) => board.grid[cr][cc] === null);
+            if (!noUnitOverlap) continue;
+
+            const allUnshot = coords.every(({ row: cr, col: cc }) => board.shots[cr][cc] === null);
+            if (allUnshot) {
+              cleanCandidates.push({ row: r, col: c, orientation: ori, coords });
+            } else if (coords.every(({ row: cr, col: cc }) => board.shots[cr][cc] !== 'sunk')) {
+              fallbackCandidates.push({ row: r, col: c, orientation: ori, coords });
+            }
+          }
+        }
+      }
+
+      const pool = cleanCandidates.length > 0 ? cleanCandidates : fallbackCandidates;
+      const chosen =
+        pool.length > 0
+          ? pool[Math.floor(Math.random() * pool.length)]
+          : backups.get(ship.id);
+
+      ship.row = chosen.row;
+      ship.col = chosen.col;
+      ship.orientation = chosen.orientation;
+      ship.cells = chosen.coords || chosen.cells;
+
+      ship.cells.forEach(({ row: cr, col: cc }, idx) => {
+        board.grid[cr][cc] = { shipId: ship.id, partIndex: idx };
+      });
+      movedCount += 1;
+    }
+
+    return movedCount;
+  }
+
+  /* [궤도 절단 포격] 무작위 가로 일직선 세로 3칸을 아군·적군 구분 없이 전부 삭제 */
+  function executeOrbitalCleaveBand(rowCount) {
+    const height = rowCount || 3;
+    const minSize = Math.min(state.playerBoard.size, state.opponentBoard.size);
+    const maxStart = Math.max(0, minSize - height);
+    const startRow = Math.floor(Math.random() * (maxStart + 1));
+
+    let sunkEnemyShipsCount = 0;
+    const ctx = createAugmentContext();
+
+    for (let r = startRow; r < startRow + height; r++) {
+      // 1) 상대 보드 가로 일직선 전체 삭제
+      if (r < state.opponentBoard.size) {
+        for (let c = 0; c < state.opponentBoard.size; c++) {
+          if (state.opponentBoard.shots[r][c] === null) {
+            const res = resolveSinglePlayerShot(r, c);
+            if (res && res.outcome === 'sunk' && res.unit && res.unit.kind !== 'structure') {
+              sunkEnemyShipsCount += 1;
+            }
+          }
+        }
+      }
+
+      // 2) 아군 보드 가로 일직선 전체 삭제
+      if (r < state.playerBoard.size) {
+        for (let c = 0; c < state.playerBoard.size; c++) {
+          if (state.playerBoard.shots[r][c] === null) {
+            const allyRes = applyShot(state.playerBoard, r, c);
+            if (allyRes) {
+              if (state.localFallbackOpponent) {
+                state.localFallbackOpponent.notifyResult(r, c, allyRes);
+              }
+              if (allyRes.outcome === 'hit' || allyRes.outcome === 'sunk') {
+                const hitHook = AUG_ENGINE.onPlayerUnitHit(
+                  allyRes.unit,
+                  allyRes.outcome,
+                  state.match.activeAugments,
+                  ctx
+                );
+                if (hitHook && hitHook.sunkEnemyShipsCount > 0) {
+                  sunkEnemyShipsCount += hitHook.sunkEnemyShipsCount;
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+
+    return { startRow, rowCount: height, sunkEnemyShipsCount };
+  }
+
   function formatCoord(row, col) {
     const label = CONFIG.rowLabels[row] || String(row + 1);
     return `${label}-${col + 1}`;
@@ -631,8 +760,12 @@
     const targetUnit = board.ships.find((s) => s.id === occupant.shipId);
     targetUnit.hits += 1;
 
-    // 규칙: 배(우주선)는 한 부위만 맞아도 즉시 침몰! (구조물은 전 부위 파괴 기준 유지)
-    const requiredHits = targetUnit.kind === 'structure' ? targetUnit.size : 1;
+    // 규칙: 배(우주선)와 타키온 충전기는 한 부위만 맞아도 즉시 침몰(파괴)!
+    // (에너지 벡터 해석기는 1×1, 그 외 대형 구조물은 전 부위 파괴 기준 유지)
+    const requiredHits =
+      targetUnit.kind === 'structure' && targetUnit.unitType !== 'tachyon_charger'
+        ? targetUnit.size
+        : 1;
 
     if (targetUnit.hits >= requiredHits) {
       targetUnit.sunk = true;
@@ -876,7 +1009,7 @@
     state.gammaScans = [];
     state.shieldFlashes = [];
     state.roundAugmentsPicked = [];
-    state.timers = { probe: 0, titan: 0, neutron: 0 };
+    state.timers = { probe: 0, titan: 0, neutron: 0, sun: 0, moon: 0 };
     state.sarCooldownRemaining = 0;
     state.bibleArmed = false;
     state.gravityNextTurnSeconds = 0;
@@ -1112,6 +1245,8 @@
         return units;
       },
       relocatePlayerShipRandomly,
+      hyperspaceJumpAllPlayerShips,
+      executeOrbitalCleaveBand,
 
       isEnemyCellUnshot(row, col) {
         return (
@@ -1268,6 +1403,11 @@
       return;
     }
 
+    if (isFleetDefeated(state.playerBoard)) {
+      handleMatchDefeat();
+      return;
+    }
+
     if (res.consumesTurn) {
       state.playerRoundActions += 1;
       if (state.extraPlayerTurns > 0) {
@@ -1319,6 +1459,11 @@
 
     if (isFleetDefeated(state.opponentBoard)) {
       handleMatchVictory();
+      return;
+    }
+
+    if (isFleetDefeated(state.playerBoard)) {
+      handleMatchDefeat();
       return;
     }
 
@@ -1408,7 +1553,7 @@
       state.turn = 'player';
 
       if (MODE.useRoundAugments) {
-        const needed = AUGMENTS.exchangesPerRound || 5;
+        const needed = AUGMENTS.exchangesPerTurnAugment || AUGMENTS.exchangesPerRound || 5;
         if (state.playerRoundActions >= needed && state.opponentRoundActions >= needed) {
           state.playerRoundActions = 0;
           state.opponentRoundActions = 0;
@@ -1926,14 +2071,14 @@
       dom.roundGaugeBox.classList.toggle('hidden', !MODE.useRoundAugments);
     }
 
-    const needed = AUGMENTS.exchangesPerRound || 5;
+    const needed = AUGMENTS.exchangesPerTurnAugment || AUGMENTS.exchangesPerRound || 5;
     const pCount = Math.min(needed, state.playerRoundActions);
     const oCount = Math.min(needed, state.opponentRoundActions);
 
-    dom.roundNumberLabel.textContent = `라운드 ${state.roundNumber}`;
+    dom.roundNumberLabel.textContent = `턴 증강 ${state.roundNumber}`;
     dom.roundCounterText.textContent = `나 ${pCount}/${needed} · 상대 ${oCount}/${needed}`;
     if (dom.roundGaugeHint) {
-      dom.roundGaugeHint.textContent = `나·상대 ${needed}회씩 교전 시 라운드 증강 선택`;
+      dom.roundGaugeHint.textContent = `나·상대 ${needed}회씩 교전 시 턴 증강 선택`;
     }
 
     renderPips(dom.roundPlayerPips, pCount, needed, 'player-pip');
@@ -2028,6 +2173,16 @@
           : `타키온 충전기 생존: ${aliveTachyon}/${totalTachyon}`,
         cls: lanceReady ? 'ready' : 'warn'
       });
+    }
+
+    if (passives.hasSun) {
+      const mod = state.timers.sun % passives.sunIntervalTurns;
+      pills.push({ text: `해(추가 공격): ${mod}/${passives.sunIntervalTurns}턴`, cls: '' });
+    }
+
+    if (passives.hasMoon) {
+      const mod = state.timers.moon % passives.moonIntervalTurns;
+      pills.push({ text: `달(타일 공개): ${mod}/${passives.moonIntervalTurns}턴`, cls: '' });
     }
 
     if (passives.hasOfThruster) {
@@ -2151,12 +2306,29 @@
     }
 
     dom.roundAugmentsTray.innerHTML = '';
-    if (!MODE.useNextRoundAugments) {
+    if (MODE.useRoundAugments) {
+      if (state.roundAugmentsPicked.length === 0) {
+        const needed = AUGMENTS.exchangesPerTurnAugment || 5;
+        dom.roundAugmentsTray.innerHTML =
+          `<span class="tray-empty">나와 상대가 ${needed}회씩 교전하면 턴 증강을 얻습니다.</span>`;
+      } else {
+        state.roundAugmentsPicked.forEach((aug) => {
+          const chip = document.createElement('span');
+          chip.className = 'aug-chip round-chip';
+          chip.title = aug.description;
+          chip.appendChild(createAssetImage(aug.icon, aug.name, ''));
+          const txt = document.createElement('span');
+          txt.textContent = aug.name;
+          chip.appendChild(txt);
+          dom.roundAugmentsTray.appendChild(chip);
+        });
+      }
+    } else if (!MODE.useNextRoundAugments) {
       dom.roundAugmentsTray.innerHTML =
-        '<span class="tray-empty">PvP 다음 라운드 증강이 비활성화되어 있습니다.</span>';
+        '<span class="tray-empty">턴 증강 및 다음 라운드 증강이 비활성화되어 있습니다.</span>';
     } else {
       dom.roundAugmentsTray.innerHTML =
-        '<span class="tray-empty">전투 중 턴 증강 비활성 · 라운드 종료 후 다음 라운드 진입 시 21종 중 1개를 선택합니다.</span>';
+        '<span class="tray-empty">전투 중 턴 증강 비활성 · 라운드 종료 후 다음 라운드 증강을 선택합니다.</span>';
     }
   }
 
@@ -2166,14 +2338,22 @@
       return;
     }
 
-    const { choices } = state.pendingDraft;
+    const { type, choices } = state.pendingDraft;
     dom.augmentModal.classList.remove('hidden');
 
-    dom.augmentModalBadge.textContent = `PvP 라운드 #${state.match.number} 종료 보상`;
-    dom.augmentModalBadge.className = 'modal-badge tower-badge';
-    dom.augmentModalTitle.textContent = '다음 PvP 라운드 증강 선택';
-    dom.augmentModalSubtitle.textContent =
-      `라운드 #${state.match.number + 1}에 적용할 핵심 증강 1개를 선택하세요. (선택 완료 시 다음 라운드 배치로 이동)`;
+    if (type === 'round') {
+      dom.augmentModalBadge.textContent = `PvP 턴 증강 ${state.roundNumber - 1} 보상`;
+      dom.augmentModalBadge.className = 'modal-badge round-badge';
+      dom.augmentModalTitle.textContent = '전투 중 턴 증강 선택';
+      dom.augmentModalSubtitle.textContent =
+        `양측이 ${AUGMENTS.exchangesPerTurnAugment || 5}회씩 교전을 마쳤습니다! 증강 1개를 선택하세요. (선택 중 타이머 일시정지)`;
+    } else {
+      dom.augmentModalBadge.textContent = `PvP 라운드 #${state.match.number} 종료 보상`;
+      dom.augmentModalBadge.className = 'modal-badge tower-badge';
+      dom.augmentModalTitle.textContent = '다음 PvP 라운드 증강 선택';
+      dom.augmentModalSubtitle.textContent =
+        `라운드 #${state.match.number + 1}에 적용할 핵심 증강 1개를 선택하세요. (선택 완료 시 다음 라운드 배치로 이동)`;
+    }
 
     dom.augmentCards.innerHTML = '';
 

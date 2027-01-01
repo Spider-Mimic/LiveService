@@ -19,7 +19,23 @@
     useTurnTimer: false,         // PvE에서는 턴 타이머 완전 제거
     showDifficultyControl: true, // PvE에서만 사격통제 AI 난이도 선택 표시
     useTowerProgression: true,   // 전구 등반 & 다음 라운드 증강 선택 사용
-    useRoundAugments: false,     // 전투 중 턴 증강 비활성화 (전구 클리어 후 다음 라운드 증강으로 통합)
+
+    /* js/augments-data.js 의 turnAugmentEnabled / turnAugments 에 자동 연동 */
+    get useRoundAugments() {
+      const cfg = global.AUGMENTS_CONFIG;
+      if (!cfg || !cfg.turnAugmentEnabled) return false;
+      const list = cfg.turnAugments || [];
+      const debugList = cfg.debugTurnAugments || [];
+      return debugList.length > 0 || list.some((a) => a && a.enabled !== false);
+    },
+
+    get useNextRoundAugments() {
+      const cfg = global.AUGMENTS_CONFIG;
+      if (!cfg || cfg.nextRoundAugmentEnabled === false) return false;
+      const list = cfg.nextRoundAugments || [];
+      const debugList = cfg.debugNextRoundAugments || [];
+      return debugList.length > 0 || list.some((a) => a && a.enabled !== false);
+    },
 
     getDefaultPlayerName() {
       return '아군 함대';
@@ -108,14 +124,18 @@
       ctx.scheduleAiShot(delay);
     },
 
-    /* PvE 승리 시: 핵심 영구 증강 3지선다 -> 5전구 보스 클리어 또는 다음 전구 */
+    /* PvE 승리 시: 다음 라운드 증강 3지선다 -> 5전구 보스 클리어 또는 다음 전구 */
     handleVictory(ctx) {
       ctx.incrementEnemiesDefeated();
       ctx.addLog(
-        `=== ${ctx.matchInfo.title} [${ctx.opponentName}] 격파 완료! 핵심 증강을 선택하세요. ===`,
+        `=== ${ctx.matchInfo.title} [${ctx.opponentName}] 격파 완료! ===`,
         'sunk'
       );
-      ctx.openAugmentDraft('tower');
+      if (this.useNextRoundAugments) {
+        ctx.openAugmentDraft('tower');
+      } else {
+        this.handleAfterTowerDraft(ctx);
+      }
     },
 
     handleAfterTowerDraft(ctx) {

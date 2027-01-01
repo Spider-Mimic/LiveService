@@ -16,17 +16,67 @@
      1. 증강 풀 조회 & 3지선다 드래프트 추첨
      ======================================================================== */
 
+  /*
+   * poolType:
+   * - 'turn' 또는 'round'      -> AUGMENTS_CONFIG.turnAugments (전투 중 턴 증강)
+   * - 'next_round' 또는 'tower' -> AUGMENTS_CONFIG.nextRoundAugments (다음 라운드 증강)
+   */
   function getEnabledPool(poolType) {
     const cfg = getConfig();
-    const rawList = poolType === 'tower' ? cfg.towerAugments : cfg.roundAugments;
+    const isNextRound = poolType === 'tower' || poolType === 'next_round';
+    const rawList = isNextRound
+      ? cfg.nextRoundAugments || cfg.towerAugments
+      : cfg.turnAugments || cfg.roundAugments;
     return (rawList || []).filter((item) => item && item.enabled !== false);
+  }
+
+  /* 디버그용: debugTurnAugments / debugNextRoundAugments 에 적힌 증강 id(최대 3개)를 증강 객체로 변환 */
+  function resolveDebugAugmentList(poolType) {
+    const cfg = getConfig();
+    const isNextRound = poolType === 'tower' || poolType === 'next_round';
+    const rawIds = isNextRound ? cfg.debugNextRoundAugments : cfg.debugTurnAugments;
+
+    if (!Array.isArray(rawIds) || rawIds.length === 0) {
+      return [];
+    }
+
+    const catalog =
+      Array.isArray(cfg.allAugments) && cfg.allAugments.length > 0
+        ? cfg.allAugments
+        : [
+            ...(cfg.nextRoundAugments || cfg.towerAugments || []),
+            ...(cfg.turnAugments || cfg.roundAugments || [])
+          ];
+
+    const seenIds = new Set();
+    const matched = [];
+
+    for (const entry of rawIds) {
+      if (matched.length >= 3) break;
+      const targetId = String(entry || '').trim();
+      if (!targetId) continue;
+
+      const found = catalog.find((a) => a && a.id === targetId);
+      if (found && !seenIds.has(found.id)) {
+        seenIds.add(found.id);
+        matched.push(found);
+      }
+    }
+
+    return matched;
   }
 
   /*
    * 증강 드래프트(3지선다) 추첨
-   * - maxStacks 가 정의된 영구 증강은 round / tower 어느 풀에서든 최대 중첩 도달 시 제외
+   * - debugTurnAugments / debugNextRoundAugments 에 이름이 적혀 있으면 해당 증강만 100% 출현 (최대 3개)
+   * - 비어 있으면 일반 랜덤 추첨 (maxStacks 도달 시 제외)
    */
   function rollDraftChoices(poolType, ownedTowerAugments, countOverride) {
+    const debugList = resolveDebugAugmentList(poolType);
+    if (debugList.length > 0) {
+      return debugList;
+    }
+
     const cfg = getConfig();
     const count = countOverride || cfg.draftChoiceCount || 3;
     const enabledList = getEnabledPool(poolType);
@@ -74,7 +124,13 @@
       crossBlockChance: 0,
       hasOfThruster: false,
       hasHolyGrail: false,
-      hasTachyonCharger: false
+      hasTachyonCharger: false,
+      hasSun: false,
+      sunIntervalTurns: 5,
+      sunExtraTurns: 1,
+      hasMoon: false,
+      moonIntervalTurns: 6,
+      moonRevealCount: 1
     };
 
     if (!Array.isArray(ownedTowerAugments)) {
@@ -116,6 +172,16 @@
           break;
         case 'passive_of_thruster':
           summary.hasOfThruster = true;
+          break;
+        case 'passive_periodic_extra_turn':
+          summary.hasSun = true;
+          summary.sunIntervalTurns = eff.intervalTurns || 5;
+          summary.sunExtraTurns = (eff.amount || 1) * stacks;
+          break;
+        case 'passive_periodic_reveal':
+          summary.hasMoon = true;
+          summary.moonIntervalTurns = eff.intervalTurns || 6;
+          summary.moonRevealCount = (eff.count || 1) * stacks;
           break;
         case 'grant_unit':
           if (eff.templateId === 'probe_3x3' && eff.intervalTurns) {
@@ -498,6 +564,54 @@
           sunkEnemyShipsCount
         };
       }
+    },
+
+    /* 11) 초공간 도약(Hyperspace Jump): 1회 · 남은 아군 함선 전체를 랜덤 위치로 순간이동 */
+    hyperspace_jump: {
+      getTargetCells(row, col) {
+        return [{ row, col }];
+      },
+      executeInstant(ctx) {
+        if (ctx.getSkillCharges('hyperspace_jump') <= 0) {
+          return { executed: false, consumesTurn: false, sunkEnemyShipsCount: 0 };
+        }
+        const movedCount = ctx.hyperspaceJumpAllPlayerShips();
+        if (movedCount <= 0) {
+          ctx.addLog('[초공간 도약] 도약할 수 있는 생존 함선이 없습니다.', 'system');
+          return { executed: false, consumesTurn: false, sunkEnemyShipsCount: 0 };
+        }
+        ctx.consumeSkillCharge('hyperspace_jump');
+        ctx.addLog(
+          `[초공간 도약] 남은 아군 우주선 ${movedCount}척이 랜덤한 위치로 일제 도약했습니다! (턴 유지)`,
+          'sunk'
+        );
+        return { executed: true, consumesTurn: false, sunkEnemyShipsCount: 0 };
+      }
+    },
+
+    /* 12) 궤도 절단 포격: 무작위 가로 일직선 세로 3칸을 아군·적군 구분 없이 전부 삭제 */
+    orbital_cleave: {
+      getTargetCells(row, col) {
+        return [{ row, col }];
+      },
+      executeInstant(ctx) {
+        if (ctx.getSkillCharges('orbital_cleave') <= 0) {
+          return { executed: false, consumesTurn: false, sunkEnemyShipsCount: 0 };
+        }
+        ctx.consumeSkillCharge('orbital_cleave');
+        const result = ctx.executeOrbitalCleaveBand(3);
+        const startLabel = ctx.getRowLabel(result.startRow);
+        const endLabel = ctx.getRowLabel(result.startRow + result.rowCount - 1);
+        ctx.addLog(
+          `[궤도 절단 포격] 무작위 가로 3줄(${startLabel}~${endLabel}행 전체) 초토화 발사! 아군·적군 구분 없이 구역 전체를 삭제했습니다!`,
+          'sunk'
+        );
+        return {
+          executed: true,
+          consumesTurn: true,
+          sunkEnemyShipsCount: result.sunkEnemyShipsCount || 0
+        };
+      }
     }
   };
 
@@ -621,6 +735,22 @@
     passive_of_thruster(augmentDef, eff, ctx) {
       ctx.addLog(
         `[아이템: ${augmentDef.name}] 장착! 게임 중 단 한 번, 아군 우주선 피격 시 랜덤 타일로 순간 이동해 회피합니다.`,
+        'sunk'
+      );
+    },
+
+    /* 전장: 해 (5턴마다 추가 공격 기회 +1) */
+    passive_periodic_extra_turn(augmentDef, eff, ctx) {
+      ctx.addLog(
+        `[전장 증강: ${augmentDef.name}] 활성화! 매 ${eff.intervalTurns || 5}턴마다 추가 공격 기회 +${eff.amount || 1}을 얻습니다.`,
+        'sunk'
+      );
+    },
+
+    /* 전장: 달 (6턴마다 적 랜덤 타일 1개 공개) */
+    passive_periodic_reveal(augmentDef, eff, ctx) {
+      ctx.addLog(
+        `[전장 증강: ${augmentDef.name}] 활성화! 매 ${eff.intervalTurns || 6}턴마다 적의 랜덤한 타일 ${eff.count || 1}개를 공개합니다.`,
         'sunk'
       );
     }
@@ -958,6 +1088,35 @@
           '[SAR 레이더] 10턴 재충전 완료! 3×3 우주선 척수 스캔이 다시 가능합니다.',
           'augment'
         );
+      }
+    }
+
+    // 5) [해] 5턴마다 공격 기회 +1
+    if (passives.hasSun) {
+      const turns = ctx.incrementTimer('sun');
+      if (turns % passives.sunIntervalTurns === 0) {
+        ctx.addExtraPlayerTurns(passives.sunExtraTurns);
+        ctx.addLog(
+          `[전장: 해] ${passives.sunIntervalTurns}턴 주기 태양 충전 완료! 추가 공격 기회 +${passives.sunExtraTurns} 획득!`,
+          'augment'
+        );
+      }
+    }
+
+    // 6) [달] 6턴마다 적의 랜덤한 타일 1개 공개
+    if (passives.hasMoon) {
+      const turns = ctx.incrementTimer('moon');
+      if (turns % passives.moonIntervalTurns === 0) {
+        for (let i = 0; i < passives.moonRevealCount; i++) {
+          const revealed = ctx.revealRandomEnemyTile();
+          if (revealed) {
+            const detail = revealed.hasUnit ? '적 기체 포착!' : '빈 우주 공간 확인';
+            ctx.addLog(
+              `[전장: 달] ${passives.moonIntervalTurns}턴 주기 월광 정찰 → 적 좌표 ${ctx.formatCoord(revealed.row, revealed.col)} 공개 (${detail})`,
+              'augment'
+            );
+          }
+        }
       }
     }
   }

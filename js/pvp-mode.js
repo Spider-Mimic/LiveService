@@ -69,14 +69,23 @@
     useTurnTimer: true,           // PvP는 양쪽 모두 턴 제한시간 사용 (30초 고정)
     showDifficultyControl: false, // PvP는 유저 대전이므로 난이도 선택 UI 숨김
     useTowerProgression: false,   // PvP는 라운드/재대전 매치 구조
-    useTurnAugments: false,       // 전투 중 턴 증강 비활성화
 
+    /* js/augments-data.js 의 turnAugmentEnabled / turnAugments 에 자동 연동 */
     get useRoundAugments() {
-      return false;
+      const cfg = global.AUGMENTS_CONFIG;
+      if (!cfg || !cfg.turnAugmentEnabled) return false;
+      const list = cfg.turnAugments || [];
+      const debugList = cfg.debugTurnAugments || [];
+      return debugList.length > 0 || list.some((a) => a && a.enabled !== false);
     },
 
     get useNextRoundAugments() {
-      return pvpSession.enableRoundAugments;
+      const cfg = global.AUGMENTS_CONFIG;
+      if (!pvpSession.enableRoundAugments) return false;
+      if (!cfg || cfg.nextRoundAugmentEnabled === false) return false;
+      const list = cfg.nextRoundAugments || [];
+      const debugList = cfg.debugNextRoundAugments || [];
+      return debugList.length > 0 || list.some((a) => a && a.enabled !== false);
     },
 
     /* 메인 UI(로비)에서 입력한 PvP 옵션을 세션에 반영 */

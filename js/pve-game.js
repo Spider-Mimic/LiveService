@@ -157,7 +157,9 @@
     timers: {
       probe: 0,
       titan: 0,
-      neutron: 0
+      neutron: 0,
+      sun: 0,
+      moon: 0
     },
     sarCooldownRemaining: 0,
     sarCooldownMax: 10,
@@ -448,6 +450,130 @@
     return { row: ship.row, col: ship.col };
   }
 
+  /* [초공간 도약] 생존 중인 모든 이동 가능 우주선을 랜덤한 위치로 일제 순간이동 */
+  function hyperspaceJumpAllPlayerShips() {
+    const board = state.playerBoard;
+    if (!board) return 0;
+
+    const aliveShips = board.ships.filter(
+      (u) => u.kind !== 'structure' && !u.immovable && !u.sunk
+    );
+    if (aliveShips.length === 0) return 0;
+
+    // 기존 좌표 백업 및 보드 점유 해제
+    const backups = new Map();
+    aliveShips.forEach((ship) => {
+      backups.set(ship.id, {
+        row: ship.row,
+        col: ship.col,
+        orientation: ship.orientation,
+        cells: ship.cells.slice()
+      });
+      ship.cells.forEach(({ row, col }) => {
+        board.grid[row][col] = null;
+        if (board.shots[row][col] === 'hit') {
+          board.shots[row][col] = null;
+          if (state.ai) state.ai.removeActiveHit(row, col);
+        }
+      });
+    });
+
+    const sorted = aliveShips.slice().sort((a, b) => b.size - a.size);
+    let movedCount = 0;
+
+    for (const ship of sorted) {
+      const orientations = ship.width === ship.height ? ['horizontal'] : ['horizontal', 'vertical'];
+      const cleanCandidates = [];
+      const fallbackCandidates = [];
+
+      for (const ori of orientations) {
+        const { cols, rows } = getUnitSpan(ship.width, ship.height, ori);
+        for (let r = 0; r <= board.size - rows; r++) {
+          for (let c = 0; c <= board.size - cols; c++) {
+            const coords = getUnitCoords(r, c, ship.width, ship.height, ori);
+            const noUnitOverlap = coords.every(({ row: cr, col: cc }) => board.grid[cr][cc] === null);
+            if (!noUnitOverlap) continue;
+
+            const allUnshot = coords.every(({ row: cr, col: cc }) => board.shots[cr][cc] === null);
+            if (allUnshot) {
+              cleanCandidates.push({ row: r, col: c, orientation: ori, coords });
+            } else if (coords.every(({ row: cr, col: cc }) => board.shots[cr][cc] !== 'sunk')) {
+              fallbackCandidates.push({ row: r, col: c, orientation: ori, coords });
+            }
+          }
+        }
+      }
+
+      const pool = cleanCandidates.length > 0 ? cleanCandidates : fallbackCandidates;
+      const chosen =
+        pool.length > 0
+          ? pool[Math.floor(Math.random() * pool.length)]
+          : backups.get(ship.id);
+
+      ship.row = chosen.row;
+      ship.col = chosen.col;
+      ship.orientation = chosen.orientation;
+      ship.cells = chosen.coords || chosen.cells;
+
+      ship.cells.forEach(({ row: cr, col: cc }, idx) => {
+        board.grid[cr][cc] = { shipId: ship.id, partIndex: idx };
+      });
+      movedCount += 1;
+    }
+
+    return movedCount;
+  }
+
+  /* [궤도 절단 포격] 무작위 가로 일직선 세로 3칸을 아군·적군 구분 없이 전부 삭제 */
+  function executeOrbitalCleaveBand(rowCount) {
+    const height = rowCount || 3;
+    const minSize = Math.min(state.playerBoard.size, state.aiBoard.size);
+    const maxStart = Math.max(0, minSize - height);
+    const startRow = Math.floor(Math.random() * (maxStart + 1));
+
+    let sunkEnemyShipsCount = 0;
+    const ctx = createAugmentContext();
+
+    for (let r = startRow; r < startRow + height; r++) {
+      // 1) 적 보드 가로 일직선 전체 삭제
+      if (r < state.aiBoard.size) {
+        for (let c = 0; c < state.aiBoard.size; c++) {
+          if (state.aiBoard.shots[r][c] === null) {
+            const res = resolveSinglePlayerShot(r, c);
+            if (res && res.outcome === 'sunk' && res.unit && res.unit.kind !== 'structure') {
+              sunkEnemyShipsCount += 1;
+            }
+          }
+        }
+      }
+
+      // 2) 아군 보드 가로 일직선 전체 삭제 (아군·적군 구분 없음)
+      if (r < state.playerBoard.size) {
+        for (let c = 0; c < state.playerBoard.size; c++) {
+          if (state.playerBoard.shots[r][c] === null) {
+            const allyRes = applyShot(state.playerBoard, r, c);
+            if (allyRes) {
+              if (state.ai) state.ai.notifyResult(r, c, allyRes);
+              if (allyRes.outcome === 'hit' || allyRes.outcome === 'sunk') {
+                const hitHook = AUG_ENGINE.onPlayerUnitHit(
+                  allyRes.unit,
+                  allyRes.outcome,
+                  state.run.towerAugments,
+                  ctx
+                );
+                if (hitHook && hitHook.sunkEnemyShipsCount > 0) {
+                  sunkEnemyShipsCount += hitHook.sunkEnemyShipsCount;
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+
+    return { startRow, rowCount: height, sunkEnemyShipsCount };
+  }
+
   function formatCoord(row, col) {
     const label = CONFIG.rowLabels[row] || String(row + 1);
     return `${label}-${col + 1}`;
@@ -477,8 +603,12 @@
     const targetUnit = board.ships.find((s) => s.id === occupant.shipId);
     targetUnit.hits += 1;
 
-    // 규칙: 배(우주선)는 한 부위만 맞아도 즉시 침몰! (구조물은 전 부위 파괴 기준 유지)
-    const requiredHits = targetUnit.kind === 'structure' ? targetUnit.size : 1;
+    // 규칙: 배(우주선)와 타키온 충전기는 한 부위만 맞아도 즉시 침몰(파괴)!
+    // (에너지 벡터 해석기는 1×1, 그 외 대형 구조물은 전 부위 파괴 기준 유지)
+    const requiredHits =
+      targetUnit.kind === 'structure' && targetUnit.unitType !== 'tachyon_charger'
+        ? targetUnit.size
+        : 1;
 
     if (targetUnit.hits >= requiredHits) {
       targetUnit.sunk = true;
@@ -699,7 +829,7 @@
     state.gammaScans = [];
     state.shieldFlashes = [];
     state.roundAugmentsPicked = [];
-    state.timers = { probe: 0, titan: 0, neutron: 0 };
+    state.timers = { probe: 0, titan: 0, neutron: 0, sun: 0, moon: 0 };
     state.sarCooldownRemaining = 0;
     state.bibleArmed = false;
     state.gravityNextTurnSeconds = 0;
@@ -921,6 +1051,8 @@
         return units;
       },
       relocatePlayerShipRandomly,
+      hyperspaceJumpAllPlayerShips,
+      executeOrbitalCleaveBand,
 
       isEnemyCellUnshot(row, col) {
         return (
@@ -1076,6 +1208,11 @@
       return;
     }
 
+    if (isFleetDefeated(state.playerBoard)) {
+      finishRunDefeat();
+      return;
+    }
+
     if (res.consumesTurn) {
       state.playerRoundActions += 1;
       if (state.extraPlayerTurns > 0) {
@@ -1127,6 +1264,11 @@
 
     if (isFleetDefeated(state.aiBoard)) {
       handleFloorVictory();
+      return;
+    }
+
+    if (isFleetDefeated(state.playerBoard)) {
+      finishRunDefeat();
       return;
     }
 
@@ -1215,7 +1357,7 @@
       state.turn = 'player';
 
       if (MODE.useRoundAugments) {
-        const needed = AUGMENTS.exchangesPerRound || 5;
+        const needed = AUGMENTS.exchangesPerTurnAugment || AUGMENTS.exchangesPerRound || 5;
         if (state.playerRoundActions >= needed && state.aiRoundActions >= needed) {
           state.playerRoundActions = 0;
           state.aiRoundActions = 0;
@@ -1744,14 +1886,14 @@
       dom.roundGaugeBox.classList.toggle('hidden', !MODE.useRoundAugments);
     }
 
-    const needed = AUGMENTS.exchangesPerRound || 5;
+    const needed = AUGMENTS.exchangesPerTurnAugment || AUGMENTS.exchangesPerRound || 5;
     const pCount = Math.min(needed, state.playerRoundActions);
     const aCount = Math.min(needed, state.aiRoundActions);
 
-    dom.roundNumberLabel.textContent = `라운드 ${state.roundNumber}`;
+    dom.roundNumberLabel.textContent = `턴 증강 ${state.roundNumber}`;
     dom.roundCounterText.textContent = `나 ${pCount}/${needed} · 적 ${aCount}/${needed}`;
     if (dom.roundGaugeHint) {
-      dom.roundGaugeHint.textContent = `나·적 ${needed}회씩 교전 시 라운드 증강 선택`;
+      dom.roundGaugeHint.textContent = `나·적 ${needed}회씩 교전 시 턴 증강 선택`;
     }
 
     renderPips(dom.roundPlayerPips, pCount, needed, 'player-pip');
@@ -1810,6 +1952,16 @@
           : `타키온 충전기 생존: ${aliveTachyon}/${totalTachyon}`,
         cls: lanceReady ? 'ready' : 'warn'
       });
+    }
+
+    if (passives.hasSun) {
+      const mod = state.timers.sun % passives.sunIntervalTurns;
+      pills.push({ text: `해(추가 공격): ${mod}/${passives.sunIntervalTurns}턴`, cls: '' });
+    }
+
+    if (passives.hasMoon) {
+      const mod = state.timers.moon % passives.moonIntervalTurns;
+      pills.push({ text: `달(타일 공개): ${mod}/${passives.moonIntervalTurns}턴`, cls: '' });
     }
 
     if (passives.hasOfThruster) {

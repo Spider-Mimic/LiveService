@@ -1,13 +1,11 @@
 /* ==========================================================================
-   SPACE BATTLE TOWER - 핵심 증강(21종) & 액티브 스킬/아이템 카탈로그
+   SPACE BATTLE TOWER - 핵심 증강(25종) & 액티브 스킬/아이템 카탈로그
    --------------------------------------------------------------------------
-   카테고리:
-   - 전장       : 양자광통신, 환호, 고양이 AI 바이러스
-   - 추가 우주선 : 추가 증원, 탐사선 건조, 타이탄 건조
-   - 추가 구조물 : 에너지 벡터 해석기, 중성자 선형 가속기, 타키온 충전기 (이동 불가 / 구조물만 남으면 패배)
-   - 정보       : SAR 레이더, 감마선 레이더, 광스펙트럼 분석기
-   - 공격       : 소모형 방열판, 군집 미사일, 하이재킹 신호
-   - 아이템     : 성경, 중력 조작장치, 성배, 가시관, 십자가, O-F 순간 추진기
+   [증강 수정 / 삭제 / 분류 가이드]
+   - 아래 CORE_AUGMENTS 에서 각 증강의 수치·설명·enabled(true/false)를 수정합니다.
+   - 하단 AUGMENTS_CONFIG 의 두 영역에서 출현 시점을 자유롭게 분리 관리합니다:
+     1) turnAugments      : 전투 중 N교전(기본 5교전)마다 뜨는 [턴 증강]
+     2) nextRoundAugments : 한 라운드 종료 후 다음 라운드 진입 시 뜨는 [라운드 증강]
    ========================================================================== */
 
 (function (global) {
@@ -62,6 +60,40 @@
       effect: {
         type: 'passive_enemy_turn_skip',
         chance: 0.10
+      }
+    },
+
+    sun: {
+      id: 'aug_sun',
+      enabled: true,
+      category: '전장',
+      rarity: 'epic',
+      maxStacks: 1,
+      persistent: true,
+      name: '해',
+      icon: ICONS.battlefield,
+      description: '5턴마다 공격 기회를 한 번 더 얻습니다.',
+      effect: {
+        type: 'passive_periodic_extra_turn',
+        intervalTurns: 5,
+        amount: 1
+      }
+    },
+
+    moon: {
+      id: 'aug_moon',
+      enabled: true,
+      category: '전장',
+      rarity: 'rare',
+      maxStacks: 1,
+      persistent: true,
+      name: '달',
+      icon: ICONS.intel,
+      description: '6턴마다 적의 랜덤한 타일을 하나 공개합니다.',
+      effect: {
+        type: 'passive_periodic_reveal',
+        intervalTurns: 6,
+        count: 1
       }
     },
 
@@ -164,7 +196,7 @@
       persistent: true,
       name: '타키온 충전기',
       icon: ICONS.structure,
-      description: '이동 불가 2×2 타키온 충전기 구조물을 3개 받습니다. 모든 타키온 충전기가 파괴되면 적의 랜덤한 20칸을 공격하는 [타키온 랜스]를 발사할 수 있습니다.',
+      description: '이동 불가 2×2 타키온 충전기 구조물을 3개 받습니다. 한 부위만 피격되어도 파괴되며, 모든 타키온 충전기가 파괴되면 적 랜덤 20칸을 공격하는 [타키온 랜스]를 발사할 수 있습니다.',
       effect: {
         type: 'grant_unit',
         templateId: 'tachyon_charger_2x2',
@@ -265,6 +297,21 @@
       }
     },
 
+    orbital_cleave: {
+      id: 'aug_orbital_cleave',
+      enabled: true,
+      category: '공격',
+      rarity: 'epic',
+      name: '궤도 절단 포격',
+      icon: ICONS.attack,
+      description: '일회용. 무작위 가로 일직선 세로 3칸을 아군·적군 구분 없이 전부 삭제시킵니다.',
+      effect: {
+        type: 'skill_charge',
+        skillId: 'orbital_cleave',
+        charges: 1
+      }
+    },
+
     /* ==================== 아이템 ==================== */
     bible: {
       id: 'aug_bible',
@@ -359,17 +406,45 @@
         type: 'passive_of_thruster',
         uses: 1
       }
+    },
+
+    hyperspace_jump: {
+      id: 'aug_hyperspace_jump',
+      enabled: true,
+      category: '아이템',
+      rarity: 'epic',
+      name: '초공간 도약(Hyperspace Jump)',
+      icon: ICONS.item,
+      description: '턴 소모 없음 · 1회 사용. 남은 아군 함선을 전부 랜덤한 위치로 순간이동시킵니다. (구조물 제외)',
+      effect: {
+        type: 'skill_charge',
+        skillId: 'hyperspace_jump',
+        charges: 1
+      }
     }
   };
 
   global.AUGMENTS_CONFIG = {
-    /* 나와 적이 각각 5번씩 공격(교전)하면 라운드 증강 선택 */
+    /* 전체 정의된 증강 목록 (디버그 이름 검색용) */
+    allAugments: Object.values(CORE_AUGMENTS),
+
+    /* ======================================================================
+       [1] 턴 증강 설정 (전투 중 일정 교전 수마다 선택)
+       - turnAugmentEnabled: true 로 켜고 아래 turnAugments 배열에 증강을 넣으면 활성화
+       ====================================================================== */
+    turnAugmentEnabled: false,
+    exchangesPerTurnAugment: 5,
     exchangesPerRound: 5,
+
+    /* ======================================================================
+       [2] 라운드 증강 설정 (한 라운드 종료 -> 다음 라운드 시작 전 선택)
+       ====================================================================== */
+    nextRoundAugmentEnabled: true,
 
     /* 증강 선택 시 보여줄 카드 개수 */
     draftChoiceCount: 3,
 
-    /* 방열판(3회)·하이재킹(3회)·성경(8회) 등 소모형 잔탄을 다음 섹터로 이월 */
+    /* 다음 라운드 시작 시 보유 증강 스킬 잔탄을 기본치로 초기화 유지 */
     keepRoundChargesAcrossFloors: true,
 
     /* ----------------------------------------------------------------------
@@ -467,17 +542,52 @@
         consumesTurn: true,
         instantActivate: true,
         description: '모든 타키온 충전기 파괴 시 개방! 적의 랜덤한 20칸을 일제 타격합니다.'
+      },
+      hyperspace_jump: {
+        id: 'hyperspace_jump',
+        name: '초공간 도약 (남은 함선 랜덤 이동)',
+        shortName: '초공간 도약',
+        icon: ICONS.item,
+        consumesTurn: false,
+        instantActivate: true,
+        description: '턴 소모 없음 · 1회. 생존 중인 아군 우주선 전체를 랜덤한 미피격 위치로 순간이동합니다.'
+      },
+      orbital_cleave: {
+        id: 'orbital_cleave',
+        name: '궤도 절단 포격 (무작위 가로 3줄 삭제)',
+        shortName: '궤도 절단',
+        icon: ICONS.attack,
+        consumesTurn: true,
+        instantActivate: true,
+        description: '일회용. 무작위 가로 일직선 세로 3칸을 아군·적군 구분 없이 전부 삭제합니다.'
       }
     },
 
-    /* [A] 전투 중 턴 증강 풀 (현재 미사용 — 모든 21종을 다음 라운드 증강으로 전환) */
-    roundAugments: [],
+    /* ======================================================================
+       ★ [영역 A] 턴 증강 목록 (전투 중 N교전마다 출현)
+       - 턴 증강으로 쓰고 싶은 증강을 여기에 추가/삭제하고,
+         상단 turnAugmentEnabled: true 로 바꾸면 즉시 적용됩니다.
+       ====================================================================== */
+    turnAugments: [
+      // 예시: CORE_AUGMENTS.heatsink,
+      // 예시: CORE_AUGMENTS.optical_spectrum
+    ],
 
-    /* [B] 다음 라운드(전구/매치) 증강 풀 — 핵심 증강 21종 전체 (최대 중첩 도달 시 자동 제외) */
-    towerAugments: [
+    /* [디버그 · 턴 증강] 최대 3개까지 증강 id를 적으면 해당 증강만 100% 출현 (비우면 일반 랜덤) */
+    debugTurnAugments: [
+      // 'aug_heatsink',
+    ],
+
+    /* ======================================================================
+       ★ [영역 B] 라운드 증강 목록 (라운드 종료 -> 다음 라운드 시작 전 출현)
+       - 라운드 증강으로 쓰고 싶은 증강을 여기서 자유롭게 추가/삭제하세요.
+       ====================================================================== */
+    nextRoundAugments: [
       CORE_AUGMENTS.quantum_comm,
       CORE_AUGMENTS.cheer,
       CORE_AUGMENTS.cat_ai_virus,
+      CORE_AUGMENTS.sun,
+      CORE_AUGMENTS.moon,
       CORE_AUGMENTS.reinforcement,
       CORE_AUGMENTS.probe_ship,
       CORE_AUGMENTS.titan_ship,
@@ -490,12 +600,21 @@
       CORE_AUGMENTS.heatsink,
       CORE_AUGMENTS.cluster_missile,
       CORE_AUGMENTS.hijack_signal,
+      CORE_AUGMENTS.orbital_cleave,
       CORE_AUGMENTS.bible,
       CORE_AUGMENTS.gravity_manipulator,
       CORE_AUGMENTS.holy_grail,
       CORE_AUGMENTS.crown_of_thorns,
       CORE_AUGMENTS.holy_cross,
-      CORE_AUGMENTS.of_thruster
+      CORE_AUGMENTS.of_thruster,
+      CORE_AUGMENTS.hyperspace_jump
+    ],
+
+    /* [디버그 · 라운드 증강] 최대 3개까지 증강 id를 적으면 해당 증강만 100% 출현 (비우면 일반 랜덤) */
+    debugNextRoundAugments: [
+      // 'aug_holy_grail',
+      // 'aug_tachyon_charger',
+      // 'aug_orbital_cleave',
     ]
   };
 })(window);
