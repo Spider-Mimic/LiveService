@@ -648,18 +648,22 @@
                             중성자 가속기 3턴 · SAR 10턴 쿨타임) 갱신
      ======================================================================== */
 
-  /* [아이템: 성배] 배치된 2×2 성배의 반대편 적 칸에 있던 적 우주선/구조물을 아군 랜덤 칸으로 소환 */
+  /* [아이템: 성배] 배치된 2×2 성배의 반대편 적 칸에 있던 적 우주선/구조물을 아군 랜덤 칸으로 소환 후 성배 제거 */
   function triggerHolyGrailSteal(ctx) {
     const grails = ctx.getPlayerUnitsByType('holy_grail');
     if (!grails || grails.length === 0) return;
 
     for (const grail of grails) {
-      const enemyUnits = ctx.getEnemyUnitsAtCoords(grail.cells);
+      const grailCells = grail.cells.slice();
       const coordLabel = ctx.formatCoord(grail.row, grail.col);
+      const enemyUnits = ctx.getEnemyUnitsAtCoords(grailCells);
+
+      // 효과 발동 즉시 성배를 보드에서 제거 (사용 완료)
+      ctx.consumeUnitFromBoard(grail.id);
 
       if (!enemyUnits || enemyUnits.length === 0) {
         ctx.addLog(
-          `[아이템: 성배] ${coordLabel} (2×2) 반대편 적 보드 칸에 적 기체가 없었습니다.`,
+          `[아이템: 성배] ${coordLabel} (2×2) 반대편 적 보드에 적 기체가 없어 성배가 소멸했습니다.`,
           'system'
         );
         continue;
@@ -670,15 +674,33 @@
         if (placed) {
           const kindLabel = placed.kind === 'structure' ? '구조물' : '우주선';
           ctx.addLog(
-            `[아이템: 성배] ${coordLabel} 반대편에서 적 ${enemyUnit.shortName}(${enemyUnit.width}×${enemyUnit.height}) 포착! 아군 ${ctx.formatCoord(placed.row, placed.col)}에 ${kindLabel}(으)로 가져왔습니다!`,
+            `[아이템: 성배] ${coordLabel} 반대편에서 적 ${enemyUnit.shortName}(${enemyUnit.width}×${enemyUnit.height}) 포착! 아군 ${ctx.formatCoord(placed.row, placed.col)}에 ${kindLabel}(으)로 가져온 뒤 성배가 소멸했습니다!`,
             'sunk'
           );
         } else {
           ctx.addLog(
-            `[아이템: 성배] 반대편에서 적 ${enemyUnit.shortName}을(를) 포착했으나 아군 보드 공간이 부족해 가져오지 못했습니다.`,
+            `[아이템: 성배] 반대편에서 적 ${enemyUnit.shortName}을(를) 포착했으나 아군 보드 공간이 부족해 가져오지 못했습니다. (성배 소멸)`,
             'system'
           );
         }
+      }
+    }
+  }
+
+  /* 새 라운드(전구/매치) 시작 시 보유 중인 모든 스킬/아이템 증강 사용 횟수를 기본치로 초기화 */
+  function resetSkillChargesForNewRound(ownedTowerAugments, ctx) {
+    if (!Array.isArray(ownedTowerAugments)) return;
+
+    for (const owned of ownedTowerAugments) {
+      const def = owned.def;
+      const stacks = owned.stacks || 1;
+      if (!def || !def.effect) continue;
+
+      const eff = def.effect;
+      if (eff.type === 'skill_charge' && eff.skillId) {
+        ctx.addSkillCharge(eff.skillId, (eff.charges || 1) * stacks);
+      } else if (eff.type === 'unlock_sar_radar') {
+        ctx.unlockSarRadar(eff.cooldownTurns || 10);
       }
     }
   }
@@ -952,6 +974,7 @@
     executeSkill,
     executeInstantSkill,
     applyAugmentEffect,
+    resetSkillChargesForNewRound,
     onBattleStart,
     shouldSkipEnemyTurn,
     onBeforePlayerHit,

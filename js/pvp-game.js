@@ -631,7 +631,10 @@
     const targetUnit = board.ships.find((s) => s.id === occupant.shipId);
     targetUnit.hits += 1;
 
-    if (targetUnit.hits >= targetUnit.size) {
+    // 규칙: 배(우주선)는 한 부위만 맞아도 즉시 침몰! (구조물은 전 부위 파괴 기준 유지)
+    const requiredHits = targetUnit.kind === 'structure' ? targetUnit.size : 1;
+
+    if (targetUnit.hits >= requiredHits) {
       targetUnit.sunk = true;
       targetUnit.cells.forEach(({ row: r, col: c }) => {
         board.shots[r][c] = 'sunk';
@@ -841,14 +844,10 @@
       state.match.activeAugments = [];
       state.match.bonusShips = [];
       state.match.lockedStructures = [];
-      state.skillCharges = createEmptySkillCharges();
-    } else {
-      state.skillCharges.neutron_laser = 0;
-      state.skillCharges.tachyon_lance = 0;
-      if (!AUGMENTS.keepRoundChargesAcrossFloors) {
-        state.skillCharges = createEmptySkillCharges();
-      }
     }
+
+    // 새 라운드 시작 시 모든 스킬/아이템 사용 횟수를 0으로 비운 뒤 보유 증강 기준으로 재충전
+    state.skillCharges = createEmptySkillCharges();
 
     state.matchInfo = MODE.getMatchInfo(matchNumber);
     state.opponentName = MODE.getOpponentDisplayName(state.matchInfo, state.opponentName);
@@ -886,6 +885,8 @@
 
     state.playerBoard = createEmptyBoard(state.match.playerBoardSize);
     state.opponentBoard = createEmptyBoard(state.match.enemyBoardSize);
+
+    AUG_ENGINE.resetSkillChargesForNewRound(state.match.activeAugments, createAugmentContext());
 
     buildBoardStructure(
       dom.playerBoardFrame,
@@ -1080,6 +1081,15 @@
       },
       getPlayerUnitsByType(unitType) {
         return state.playerBoard.ships.filter((u) => u.unitType === unitType && !u.sunk);
+      },
+      consumeUnitFromBoard(unitId) {
+        const idx = state.playerBoard.ships.findIndex((u) => u.id === unitId);
+        if (idx === -1) return null;
+        const [removed] = state.playerBoard.ships.splice(idx, 1);
+        removed.cells.forEach(({ row, col }) => {
+          state.playerBoard.grid[row][col] = null;
+        });
+        return removed;
       },
       getEnemyUnitsAtCoords(coords) {
         const seen = new Set();
